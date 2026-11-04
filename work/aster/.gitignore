@@ -1,0 +1,12 @@
+.gradle/
+local.properties
+**/build/
+app/libs/*.aar
+app/libs/*.jar
+app/src/main/jniLibs/
+*.jks
+qa/*.apk
+qa/*.p12
+qa/*.pem
+qa/candidate-manifest.xml
+distribution/public/

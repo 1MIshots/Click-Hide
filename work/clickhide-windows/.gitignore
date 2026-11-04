@@ -1,0 +1,16 @@
+bin/
+obj/
+dist/
+/Distribution/latest.json
+/tools/*
+!/tools/bootstrap.py
+!/tools/dependencies.lock.json
+vendor/
+qa/
+Setup/bin/
+Setup/obj/
+Tests/bin/
+Tests/obj/
+*.zip
+*.exe
+*.apk

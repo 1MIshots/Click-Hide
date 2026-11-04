@@ -1,0 +1,13 @@
+/outputs/
+/.env
+/.env.*
+*.key
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.apk
+*.aab
+*.idsig
+*.log
+__pycache__/

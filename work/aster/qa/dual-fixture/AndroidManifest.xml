@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ru.clickhide.qa.tunnel" android:versionCode="1" android:versionName="QA">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.INTERNET" />
+  <application android:label="ClickHide QA network fixture" android:allowBackup="false"><meta-data android:name="clickhide.qa.fixture" android:value="true" /></application>
+  <instrumentation android:name="ru.clickhide.qa.tunnel.NetworkCheck" android:targetPackage="ru.clickhide.qa.tunnel" />
+</manifest>

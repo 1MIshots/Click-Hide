@@ -1,0 +1,46 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'app.aster.vpn'
+    compileSdk 36
+    buildToolsVersion '36.1.0'
+    ndkVersion "29.0.14206865"
+    defaultConfig {
+        applicationId 'app.aster.vpn'
+        minSdk 26
+        targetSdk 35
+        versionCode 60
+        versionName '0.12.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+dependencies { implementation files('libs/libbox.aar'); implementation files('libs/zxing-core-3.5.3.jar') }
+
+def launcherSource = layout.projectDirectory.file('src/main/c/sidecar_launcher.c')
+def launcherLibraries = layout.buildDirectory.dir('generated/sidecar/jniLibs')
+def launcherOutput = launcherLibraries.map { it.file('arm64-v8a/libsidecar_launcher.so') }
+def ndk = androidComponents.sdkComponents.ndkDirectory
+def compileSidecarLauncher = tasks.register('compileSidecarLauncher', Exec) {
+    inputs.file(launcherSource)
+    inputs.property('ndkVersion', android.ndkVersion)
+    outputs.file(launcherOutput)
+    doFirst {
+        def toolchains = ndk.get().dir('toolchains/llvm/prebuilt').asFile
+        def compiler = toolchains.listFiles().findResult { host ->
+            ['bin/clang.exe', 'bin/clang'].findResult { path ->
+                def candidate = new File(host, path)
+                candidate.isFile() ? candidate : null
+            }
+        }
+        if (compiler == null) throw new GradleException('Android NDK clang unavailable')
+        def output = launcherOutput.get().asFile
+        output.parentFile.mkdirs()
+        commandLine compiler, '--target=aarch64-linux-android26', '-fPIE', '-pie',
+                '-O2', '-Wall', '-Wextra', '-Werror', '-Wl,--strip-all',
+                launcherSource.asFile, '-o', output
+    }
+}
+android.sourceSets.main.jniLibs.srcDir(launcherLibraries)
+tasks.named('preBuild') { dependsOn compileSidecarLauncher }

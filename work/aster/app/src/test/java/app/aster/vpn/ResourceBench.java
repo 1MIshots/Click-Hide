@@ -1,0 +1,25 @@
+package app.aster.vpn;
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import android.view.*;
+import java.util.*;
+import org.json.*;
+
+/** Same fixture and observation windows for before/after resource comparisons. */
+public final class ResourceBench extends Instrumentation {
+    private MainActivity main;private String label="sample";private final JSONArray samples=new JSONArray();
+    public void onCreate(Bundle args){super.onCreate(args);if(args!=null)label=args.getString("label","sample");start();}
+    private void idle(){waitForIdleSync();}
+    private void shell(String command)throws Exception{try(ParcelFileDescriptor fd=getUiAutomation().executeShellCommand(command);java.io.FileInputStream in=new java.io.FileInputStream(fd.getFileDescriptor())){in.readAllBytes();}}
+    private void sample(String phase,long cpu,long millis)throws Exception{android.os.Debug.MemoryInfo memory=new android.os.Debug.MemoryInfo();android.os.Debug.getMemoryInfo(memory);int probePss=0,probePid=0;ActivityManager am=(ActivityManager)getTargetContext().getSystemService(Context.ACTIVITY_SERVICE);for(ActivityManager.RunningAppProcessInfo process:am.getRunningAppProcesses())if(process.processName.equals(getTargetContext().getPackageName()+":probe")){probePid=process.pid;probePss=am.getProcessMemoryInfo(new int[]{process.pid})[0].getTotalPss();}JSONObject value=new JSONObject().put("phase",phase).put("mainPssKb",memory.getTotalPss()).put("probePssKb",probePss).put("probePid",probePid).put("cpuMs",cpu).put("windowMs",millis).put("vpnRunning",TunnelService.running).put("interactive",((PowerManager)getTargetContext().getSystemService(Context.POWER_SERVICE)).isInteractive());samples.put(value);Bundle progress=new Bundle();progress.putString("stream","RESOURCE "+value+"\n");sendStatus(1,progress);}
+    private void observe(String phase,long duration)throws Exception{long cpu=android.os.Process.getElapsedCpuTime(),start=SystemClock.elapsedRealtime();Thread.sleep(duration);sample(phase,android.os.Process.getElapsedCpuTime()-cpu,SystemClock.elapsedRealtime()-start);}
+    private void awaitVpn(boolean value)throws Exception{long end=SystemClock.elapsedRealtime()+15000;while((TunnelService.running!=value||TunnelService.busy)&&SystemClock.elapsedRealtime()<end)Thread.sleep(100);if(TunnelService.running!=value||TunnelService.busy)throw new Exception("VPN lifecycle: "+TunnelService.error);}
+    public void onStart(){Bundle output=new Bundle();Context context=getTargetContext();ProfileStore store=new ProfileStore(context);ProfileStore.State old=null;AppSettings settings=AppSettings.load(context);String selected=store.selected();try{
+        ClientIdentity.initialize(context);old=store.loadState();AppSettings test=new AppSettings();test.updateAuto=false;test.backgroundUpdates=false;test.save(context);store.replaceState(new ProfileStore.State());List<Profile> profiles=new ArrayList<>();for(int i=0;i<7;i++)profiles.add(Profile.parse("anytls://resource-"+i+"@127.0.0.1:9#Fixture-"+i).get(0));store.addCustom(profiles);store.select(profiles.get(0).id);main=(MainActivity)startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));idle();Thread.sleep(1500);observe("disconnected_visible",15000);
+        context.startForegroundService(new Intent(context,TunnelService.class));awaitVpn(true);observe("vpn_visible",15000);shell("input keyevent 223");Thread.sleep(1000);observe("vpn_screen_off",20000);shell("input keyevent 224");shell("wm dismiss-keyguard");idle();context.startService(new Intent(context,TunnelService.class).setAction("stop"));awaitVpn(false);Thread.sleep(1500);sample("vpn_stopped",0,0);
+        Profile naive=Profile.parse("naive+https://fixture:fixture@127.0.0.1:9#Closed-local-probe").get(0);AppSettings ping=new AppSettings();ping.pingMethod="http";ping.pingTimeout=500;HttpProbeClient.measure(context,naive,ping);Thread.sleep(3000);sample("after_probe",0,0);
+        runOnMainSync(main::finish);main=null;idle();store.replaceState(new ProfileStore.State());List<Profile> many=new ArrayList<>();for(int i=0;i<1000;i++)many.add(Profile.parse("anytls://large-resource-"+i+"@127.0.0.1:9#Server-"+i).get(0));store.addCustom(many);main=(MainActivity)startActivitySync(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));idle();Thread.sleep(2000);sample("large_list_visible",0,0);shell("input keyevent 3");Thread.sleep(2000);sample("large_list_hidden",0,0);
+        output.putString("stream","RESOURCE_RESULT "+new JSONObject().put("label",label).put("samples",samples)+"\nRESOURCE_BENCH_PASSED\n");
+    }catch(Throwable failure){output.putString("stream","RESOURCE_BENCH_FAILED "+failure+"\n");}finally{try{shell("input keyevent 224");shell("wm dismiss-keyguard");context.stopService(new Intent(context,TunnelService.class));if(main!=null)runOnMainSync(main::finish);if(old!=null){store.replaceState(old);store.select(selected);}settings.save(context);}catch(Exception ignored){}}finish(output.getString("stream","").contains("FAILED")?1:-1,output);}
+}

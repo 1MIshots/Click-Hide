@@ -1,0 +1,32 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+namespace ClickHide;
+internal static class PortableBackup
+{
+    const int Max=8*1024*1024;internal const string Prefix="clickhide://windows-backup#";
+    internal static byte[] Export(AppState state,string password,bool servers=true,bool settings=true){
+        if(password.Length<8)throw new Exception("Пароль — минимум 8 символов");if(!servers&&!settings)throw new Exception("Выберите состав копии");
+        AppState copy=JsonSerializer.Deserialize<AppState>(JsonSerializer.Serialize(state,Product.Json),Product.Json)!;if(!servers){copy.Nodes.Clear();copy.Subscriptions.Clear();copy.Selected="";copy.ReminderExpiries.Clear();copy.AccountSelection="";copy.HomeSubscription="";copy.FavoritesOnly=false;copy.CatalogSort="default";}if(!settings)copy.Preferences=new();var doc=new Document{State=copy,Servers=servers,Settings=settings};byte[] plain=JsonSerializer.SerializeToUtf8Bytes(doc,Product.Json);if(plain.Length>Max)throw new Exception("Копия больше 8 МБ");byte[] compressed;try{using MemoryStream m=new();using(var z=new ZLibStream(m,CompressionLevel.Optimal,true))z.Write(plain);compressed=m.ToArray();}finally{CryptographicOperations.ZeroMemory(plain);}
+        byte[] salt=RandomNumberGenerator.GetBytes(16),nonce=RandomNumberGenerator.GetBytes(12),key=Rfc2898DeriveBytes.Pbkdf2(password,salt,180000,HashAlgorithmName.SHA256,32),cipher=new byte[compressed.Length],tag=new byte[16];
+        try{using AesGcm aes=new(key,16);aes.Encrypt(nonce,compressed,cipher,tag,"ClickHide-Windows-2"u8);return "CHW2"u8.ToArray().Concat(salt).Concat(nonce).Concat(tag).Concat(cipher).ToArray();}finally{CryptographicOperations.ZeroMemory(key);CryptographicOperations.ZeroMemory(compressed);}
+    }
+    internal sealed class Document{public AppState State{get;set;}=new();public bool Servers{get;set;}=true;public bool Settings{get;set;}=true;}
+    internal static Document Inspect(byte[] bytes,string password){
+        if(bytes.Length<48||bytes.Length>Max)throw new Exception("Неверный размер копии");bool packed=bytes.AsSpan(0,4).SequenceEqual("CHW2"u8);if(!packed&&!bytes.AsSpan(0,4).SequenceEqual("CHW1"u8))throw new Exception("Нужна резервная копия Windows");
+        byte[] key=Rfc2898DeriveBytes.Pbkdf2(password,bytes.AsSpan(4,16),180000,HashAlgorithmName.SHA256,32),plain=new byte[bytes.Length-48];try{using AesGcm aes=new(key,16);aes.Decrypt(bytes.AsSpan(20,12),bytes.AsSpan(48),bytes.AsSpan(32,16),plain,packed?"ClickHide-Windows-2"u8:"ClickHide-Windows-1"u8);
+            Document doc;if(packed){using MemoryStream input=new(plain);using ZLibStream z=new(input,CompressionMode.Decompress);using MemoryStream output=new();byte[] buffer=new byte[8192];int n;while((n=z.Read(buffer))>0){if(output.Length+n>Max)throw new Exception("Распакованная копия больше 8 МБ");output.Write(buffer,0,n);}byte[] expanded=output.ToArray();try{doc=JsonSerializer.Deserialize<Document>(expanded,Product.Json)??throw new Exception("Пустая копия");}finally{CryptographicOperations.ZeroMemory(expanded);}}
+            else doc=new(){State=JsonSerializer.Deserialize<AppState>(plain,Product.Json)??throw new Exception("Пустая копия")};
+            if(!doc.Servers&&!doc.Settings||doc.State.Nodes.Count>1000||doc.State.Subscriptions.Count>100)throw new Exception("Неверный состав копии");doc.State.Preferences.Validate();foreach(Node node in doc.State.Nodes)Parser.Validate(node);return doc;
+        }catch(CryptographicException){throw new Exception("Неверный пароль или повреждённая копия");}finally{CryptographicOperations.ZeroMemory(key);CryptographicOperations.ZeroMemory(plain);}
+    }
+    internal static void Apply(Store store,Document doc){AppState old=store.State;AppState merged=JsonSerializer.Deserialize<AppState>(JsonSerializer.Serialize(old,Product.Json),Product.Json)!;if(doc.Servers){merged.Nodes=doc.State.Nodes;merged.Subscriptions=doc.State.Subscriptions;merged.Selected=doc.State.Selected;merged.FavoritesOnly=doc.State.FavoritesOnly;merged.CatalogSort=doc.State.CatalogSort;merged.HomeSubscription="";merged.AccountSelection="";}if(doc.Settings)merged.Preferences=doc.State.Preferences;store.Replace(merged);}
+    internal static string Link(byte[] bytes){if(bytes.Length>18000)throw new Exception("Для большой копии используйте файл");return Prefix+Convert.ToBase64String(bytes).TrimEnd('=').Replace('+','-').Replace('/','_');}
+    internal static byte[] Decode(string link){if(!link.StartsWith(Prefix,StringComparison.Ordinal)||link.Length>100000)throw new Exception("Нужна ссылка копии Windows");string b=link[Prefix.Length..].Replace('-','+').Replace('_','/');byte[] data=Convert.FromBase64String(b.PadRight((b.Length+3)/4*4,'='));if(data.Length>65536)throw new Exception("Копия слишком большая для ссылки");return data;}
+    internal static List<string> Frames(byte[] bytes){string full=Link(bytes);if(full.Length<700)return new(){full};string data=full[Prefix.Length..],id=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(data)))[..24];List<string> frames=new();for(int i=0,n=(data.Length+599)/600;i<n;i++)frames.Add($"clickhide://windows-backup-part?id={id}&i={i}&n={n}#{data.Substring(i*600,Math.Min(600,data.Length-i*600))}");return frames;}
+    internal static string Collect(IEnumerable<string> frames){string[] values=frames.ToArray();if(values.Length==1&&values[0].StartsWith(Prefix))return values[0];Dictionary<int,string> parts=new();string? id=null;int count=0;foreach(string value in values){if(value.Length>900)throw new Exception("Некорректная часть QR");Uri u=new(value);if(u.Scheme!="clickhide"||u.Host!="windows-backup-part")throw new Exception("Нужен QR копии Windows");Dictionary<string,string> q=u.Query.TrimStart('?').Split('&').Select(x=>x.Split('=',2)).ToDictionary(x=>x[0],x=>x[1]);int i=int.Parse(q["i"]),n=int.Parse(q["n"]);if(n<1||n>150||i<0||i>=n||id!=null&&(id!=q["id"]||count!=n))throw new Exception("Части QR из разных копий");id=q["id"];count=n;string fragment=u.Fragment[1..];if(parts.TryGetValue(i,out string? old)&&old!=fragment)throw new Exception("Часть QR повреждена");parts[i]=fragment;}if(parts.Count!=count)throw new Exception("Выберите изображения всех частей QR");string data=string.Concat(Enumerable.Range(0,count).Select(i=>parts[i]));if(Convert.ToHexString(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(data)))[..24]!=id)throw new Exception("Копия QR повреждена");return Prefix+data;}
+}
