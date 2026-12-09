@@ -20,5 +20,5 @@ Click работает с VPN-подписками и отдельными кл�
 
 | Клиент | Исходники | Текущая версия |
 | --- | --- | --- |
-| Android | [work/aster](work/aster) | [0.12.9 (74)](https://github.com/1MIshots/Click-Hide/releases/tag/android-v0.12.9) |
-| Windows | [work/clickhide-windows](work/clickhide-windows) | [0.4.14 (21)](https://github.com/1MIshots/Click-Hide/releases/tag/windows-v0.4.14) |
+| Android | [work/aster](work/aster) | [0.12.10 (76)](https://github.com/1MIshots/Click-Hide/releases/tag/android-v0.12.10) |
+| Windows | [work/clickhide-windows](work/clickhide-windows) | [0.4.15 (22)](https://github.com/1MIshots/Click-Hide/releases/tag/windows-v0.4.15) |
