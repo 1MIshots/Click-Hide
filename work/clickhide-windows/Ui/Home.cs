@@ -13,6 +13,7 @@ internal sealed partial class MainWindow
     private void ChooseHomeSubscription(){Sheet sheet=new(this,p,"Серверы подписки");void Add(string id,string label){Button b=U.Button((store.State.HomeSubscription==id?"✓  ":"")+label,()=>{store.State.HomeSubscription=id;store.Save();sheet.Close();RenderPage();},p);b.Content=U.Text((store.State.HomeSubscription==id?"✓  ":"")+label,13,p.Text);b.HorizontalContentAlignment=HorizontalAlignment.Left;sheet.Body.Children.Add(b);}Add("","Все подписки и отдельные серверы");foreach(Subscription sub in store.State.Subscriptions)Add(sub.Id,SubscriptionLabels.Title(sub)+"\n"+SubscriptionLabels.Detail(sub));sheet.ShowDialog();}
     private void Home()
     {
+        heroState=null;
         string filter=store.State.Subscriptions.Any(s=>s.Id==store.State.HomeSubscription)?store.State.HomeSubscription:"";
         Grid home=new();home.RowDefinitions.Add(new(){Height=GridLength.Auto});home.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
         StackPanel tools=new(){Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};Button qr=U.Button("QR из файла",QrImport,p);qr.Margin=new(0,0,7,0);tools.Children.Add(qr);Button add=U.Button("＋ Добавить",()=>ImportDialog(),p);add.Margin=new(0);tools.Children.Add(add);
