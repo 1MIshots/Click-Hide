@@ -24,7 +24,7 @@ final class BackupPage {
     void render(){
         LinearLayout create=card("Создать резервную копию","Сохранить провайдеров, серверы и настройки в один файл. Копия шифруется вашим паролем.");
         LinearLayout advanced=new LinearLayout(activity);advanced.setOrientation(1);advanced.setVisibility(View.GONE);
-        TextView expand=Ui.text(activity,"⌄  Дополнительные параметры",14,colors.muted);expand.setPadding(0,dp(10),0,dp(16));expand.setOnClickListener(v->{boolean show=advanced.getVisibility()!=View.VISIBLE;advanced.setVisibility(show?View.VISIBLE:View.GONE);expand.setText((show?"⌃":"⌄")+"  Дополнительные параметры");});create.addView(expand);
+        TextView expand=Ui.text(activity,"⌄  Дополнительные параметры",14,colors.muted);expand.setPadding(0,dp(10),0,dp(16));expand.setOnClickListener(v->{boolean show=advanced.getVisibility()!=View.VISIBLE;Motion.reveal(advanced,show);expand.setText((show?"⌃":"⌄")+"  Дополнительные параметры");});create.addView(expand);
         state=new CheckBox(activity);state.setText("Провайдеры и серверы");state.setTextColor(colors.text);state.setChecked(true);state.setId(0x07001131);advanced.addView(state);
         settings=new CheckBox(activity);settings.setText("Настройки и выбор приложений");settings.setTextColor(colors.text);settings.setChecked(true);settings.setId(0x07001132);advanced.addView(settings);create.addView(advanced);
         action(create,"↑  Экспортировать",true,()->export(BackupFlow.FILE));

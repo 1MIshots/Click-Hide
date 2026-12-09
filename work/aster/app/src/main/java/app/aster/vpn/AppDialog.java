@@ -57,6 +57,7 @@ final class AppDialog extends AlertDialog.Builder {
 
     @Override public AlertDialog create() {
         AlertDialog dialog = super.create();
+        dialog.getWindow().setWindowAnimations(R.style.DialogMotion);
         dialog.getWindow().setBackgroundDrawable(new InsetDrawable(
                 Ui.shape(getContext(),colors.card,26,colors.border),dp(20),dp(10),dp(20),dp(10)));
         View decor = dialog.getWindow().getDecorView();

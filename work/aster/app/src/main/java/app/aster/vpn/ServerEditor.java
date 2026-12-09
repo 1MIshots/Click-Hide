@@ -21,7 +21,7 @@ public final class ServerEditor {
     private EditText field(String key,String label,String hint,boolean password){EditText e=new EditText(activity);e.setTextSize(14);e.setHint(hint);e.setSingleLine(true);e.setInputType(InputType.TYPE_CLASS_TEXT|(password?InputType.TYPE_TEXT_VARIATION_PASSWORD:InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));row(key,label).addView(e,new LinearLayout.LayoutParams(-1,dp(48)));inputs.put(key,e);return e;}
     private Spinner spinner(String key,String label,String...values){Spinner s=new ChoiceSpinner(activity,label);row(key,label).addView(s,new LinearLayout.LayoutParams(-1,dp(46)));choices.put(key,s);options(key,values);return s;}
     private void options(String key,String...values){choices.get(key).setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,values));}
-    private void visible(String key,boolean visible){rows.get(key).setVisibility(visible?View.VISIBLE:View.GONE);}
+    private void visible(String key,boolean visible){Motion.reveal(rows.get(key),visible);}
     private String value(String key){return inputs.get(key).getText().toString();}
     private String selected(String key){Object o=choices.get(key).getSelectedItem();return o==null?"":o.toString();}
     private void watch(String key,Runnable changed){choices.get(key).setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int position,long id){if(!changing)changed.run();}});}

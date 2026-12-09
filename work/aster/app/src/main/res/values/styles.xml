@@ -7,8 +7,22 @@
         <item name="android:navigationBarColor">#101522</item>
         <item name="android:windowBackground">#101522</item>
         <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowAnimationStyle">@style/ScreenMotion</item>
     </style>
     <style name="AppTheme.Light" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:fontFamily">sans</item><item name="android:colorAccent">#087C66</item><item name="android:windowLightStatusBar">true</item><item name="android:statusBarColor">#F3F6FA</item><item name="android:navigationBarColor">#F3F6FA</item><item name="android:windowBackground">#F3F6FA</item><item name="android:windowActionModeOverlay">true</item>
+        <item name="android:fontFamily">sans</item><item name="android:colorAccent">#087C66</item><item name="android:windowLightStatusBar">true</item><item name="android:statusBarColor">#F3F6FA</item><item name="android:navigationBarColor">#F3F6FA</item><item name="android:windowBackground">#F3F6FA</item><item name="android:windowActionModeOverlay">true</item><item name="android:windowAnimationStyle">@style/ScreenMotion</item>
+    </style>
+
+    <!-- Screens slide in from the side and settle; the screen behind drifts slightly and dims. -->
+    <style name="ScreenMotion" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/screen_open_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/screen_open_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/screen_close_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/screen_close_exit</item>
+    </style>
+    <!-- Dialogs grow from 94% with a fade instead of popping. -->
+    <style name="DialogMotion" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/dialog_exit</item>
     </style>
 </resources>
