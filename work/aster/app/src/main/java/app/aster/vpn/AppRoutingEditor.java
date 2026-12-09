@@ -93,7 +93,7 @@ final class AppRoutingEditor extends LinearLayout {
         worker.execute(()->{List<ApplicationInfo> list=new ArrayList<>();for(ApplicationInfo info:activity.getPackageManager().getInstalledApplications(0)){if(!info.packageName.equals(activity.getPackageName()))list.add(info);}Map<String,String> names=new HashMap<>();for(ApplicationInfo info:list){if(Thread.currentThread().isInterrupted())return;names.put(info.packageName,info.loadLabel(activity.getPackageManager()).toString());}list.sort((a,b)->names.get(a.packageName).compareToIgnoreCase(names.get(b.packageName)));activity.runOnUiThread(()->{if(alive&&!activity.isDestroyed()){entries.addAll(list);labels.putAll(names);inventoryReady=true;render();}});});
     }
     private void showOptions(boolean expanded) {
-        routingOptions.setVisibility(expanded ? VISIBLE : GONE);
+        Motion.reveal(routingOptions, expanded);
         optionsButton.setText(expanded ? "Свернуть настройки списков" : "Настройки списков");
         optionsButton.setContentDescription(optionsButton.getText());
     }

@@ -30,6 +30,7 @@ public final class MainActivity extends Activity {
     private boolean storeHealthy=true, storeRecoverable, storeRecovering;private int createdTextScale;
     private boolean startRequested=false,launchActionsDone;private long automaticPingRevision=-1;
     private LinearLayout root,body,catalogHost;
+    private FrameLayout stage;private final List<View> leaving=new ArrayList<>();private PowerView powerView;private int enterFrom=-1;private float powerLevel=-1,powerGlow,powerTarget=-1;private android.animation.ValueAnimator powerAnimator;
     private TextView allFilter,favoriteFilter;private View sortButton;private String catalogSort="default";private boolean favoritesOnly;private final Map<String,String> profileSignatures=new HashMap<>();
     private TextView timer,memory;
     private AppSettings viewSettings;private boolean lightAppearance;
@@ -68,7 +69,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume(){super.onResume();IdleShutdown.resume(this);if(createdTextScale!=AppSettings.load(this).textScale){recreate();return;}uiVisible=true;UiSignals.add(runtimeChanged);if(!storeHealthy||store.revision()!=loadedRevision||SubscriptionRefresh.revision()!=loadedRefreshRevision)load();render();SubscriptionReminders.requestCheck(this);ProviderNotifications.requestPermission(this);if(launchActionsDone&&viewSettings.updateOnLaunch&&viewSettings.batterySaver)handler.post(this::refreshDue);if(!launchActionsDone){launchActionsDone=true;handler.post(this::launchActions);}if(viewSettings.updateAuto)AppUpdates.checkAsync(this);if(page==1)handler.post(()->accountDue(false));}
     @Override protected void onPause(){uiVisible=false;UiSignals.remove(runtimeChanged);handler.removeCallbacks(ticker);cancelPings();super.onPause();}
-    @Override protected void onStop(){saveScroll();if(root!=null)root.removeAllViews();root=null;body=null;catalogHost=null;contentScroll=null;timer=null;memory=null;pingViews.clear();groupPingButtons.clear();virtualLists.clear();super.onStop();}
+    @Override protected void onStop(){saveScroll();clearLeaving();if(powerAnimator!=null)powerAnimator.cancel();powerView=null;if(stage!=null)stage.removeAllViews();if(root!=null)root.removeAllViews();root=null;body=null;catalogHost=null;contentScroll=null;timer=null;memory=null;pingViews.clear();groupPingButtons.clear();virtualLists.clear();super.onStop();}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);io.shutdown();pingWorkers.shutdownNow();if(pendingBackup!=null)Arrays.fill(pendingBackup,(byte)0);if(restorePassword!=null)Arrays.fill(restorePassword,'\0');super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle out){if(contentScroll!=null&&!restoringScroll&&renderedPage>=0)scrollPositions[renderedPage]=contentScroll.getScrollY();out.putBoolean("launchActionsDone",launchActionsDone);out.putString("accountSelection",accountSelection);out.putInt("page",page);out.putIntArray("scroll",scrollPositions.clone());super.onSaveInstanceState(out);}
     private void load(){try{ProfileStore.State s=store.loadState();reconcileMeasurements(s.profiles);profiles=s.profiles;subscriptions=s.subscriptions;updating.clear();for(Subscription sub:subscriptions)if(SubscriptionRefresh.running(sub.id))updating.add(sub.id);loadedRevision=s.revision;loadedRefreshRevision=SubscriptionRefresh.revision();storeHealthy=true;storeRecoverable=false;}
@@ -147,13 +148,41 @@ public final class MainActivity extends Activity {
     private TextView icon(String symbol,String description,Runnable action){TextView v=text(symbol,24,TEXT);v.setGravity(Gravity.CENTER);v.setContentDescription(description);v.setTooltipText(description);v.setOnClickListener(w->action.run());return v;}
     private TextView actionIcon(String symbol,String description,Runnable action){TextView v=icon(symbol,description,action);v.setTextSize(20);v.setTextColor(MUTED);v.setBackground(touchSurface(new Appearance(this,viewSettings).field,11,BORDER));return v;}
     private TextView linkButton(String title,Runnable action){TextView v=text(title,12,LIME);v.setGravity(Gravity.CENTER);v.setPadding(dp(6),dp(9),dp(6),dp(9));v.setMinHeight(dp(40));v.setOnClickListener(w->action.run());return v;}
+    /**
+     * Shows a freshly built screen without a hard cut. The previous screen moves into the
+     * stage overlay (drawn, but no longer touchable or in the hierarchy) and fades away above
+     * the new one: a crossfade for state changes, a quick fade-through for tab switches.
+     */
+    private void present(LinearLayout next,int fromPage){
+        if(stage==null){stage=new FrameLayout(this);setContentView(stage);}
+        View old=stage.getChildCount()>0?stage.getChildAt(0):null;
+        boolean animate=old!=null&&old.getWidth()>0&&old.isAttachedToWindow()&&Motion.enabled();
+        if(old!=null){if(animate){if(leaving.size()>=2){View oldest=leaving.remove(0);oldest.animate().cancel();stage.getOverlay().remove(oldest);}stage.getOverlay().add(old);leaving.add(old);}else stage.removeView(old);}
+        stage.addView(next,new FrameLayout.LayoutParams(-1,-1));
+        if(!animate)return;
+        boolean switched=fromPage>=0&&fromPage!=page;final View gone=old;
+        gone.animate().alpha(0f).setDuration(switched?Motion.SHORT-50:200).setInterpolator(switched?Motion.EXIT:Motion.STANDARD).withEndAction(()->{leaving.remove(gone);if(stage!=null)stage.getOverlay().remove(gone);}).start();
+        enterFrom=switched?fromPage:-1;
+    }
+    private void clearLeaving(){if(stage!=null)for(View view:leaving){view.animate().cancel();stage.getOverlay().remove(view);}leaving.clear();}
+    /** Connected level of the power button, 0 = off, 1 = on. Survives screen rebuilds so colour changes are animated. */
+    private void syncPower(){
+        float target=TunnelService.running?1f:0f;if(powerLevel<0||!Motion.enabled()){powerLevel=target;return;}
+        if(powerAnimator!=null&&powerAnimator.isRunning()&&powerTarget==target)return;
+        if(powerLevel==target)return;powerTarget=target;
+        if(powerAnimator!=null)powerAnimator.cancel();final boolean connecting=target>powerLevel;
+        powerAnimator=android.animation.ValueAnimator.ofFloat(powerLevel,target);powerAnimator.setDuration(connecting?650:420);powerAnimator.setInterpolator(Motion.STANDARD);
+        powerAnimator.addUpdateListener(a->{float f=a.getAnimatedFraction();powerLevel=(float)a.getAnimatedValue();powerGlow=connecting?f:0f;if(powerView!=null)powerView.invalidate();});
+        powerAnimator.addListener(new android.animation.AnimatorListenerAdapter(){@Override public void onAnimationEnd(android.animation.Animator a){powerGlow=0f;if(powerView!=null)powerView.invalidate();}});
+        powerAnimator.start();
+    }
     private void render(){
-        if(!uiVisible)return;saveScroll();renderedPage=page;catalogHost=null;timer=null;memory=null;pingViews.clear();groupPingButtons.clear();virtualLists.clear();applyAppearance();
+        if(!uiVisible)return;saveScroll();final int previousPage=renderedPage;renderedPage=page;powerView=null;catalogHost=null;timer=null;memory=null;pingViews.clear();groupPingButtons.clear();virtualLists.clear();applyAppearance();
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
         int gutter=dp(page==0&&getResources().getConfiguration().screenWidthDp<=360?16:22);
         root.setPadding(gutter,dp(14),gutter,0);
         root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(gutter,dp(12)+insets.getSystemWindowInsetTop(),gutter,insets.getSystemWindowInsetBottom());return insets;});
-        setContentView(root);root.requestApplyInsets();
+        present(root,previousPage);root.requestApplyInsets();
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
         if(page==0){ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_clickhide);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);logo.setClipToOutline(true);logo.setBackground(shape(CARD,10));header.addView(logo,new LinearLayout.LayoutParams(dp(34),dp(34)));}
         TextView brand=text(page==0?"ClickHide":page==1?"Подписка":"Настройки",24,TEXT);brand.setSingleLine(true);brand.setAutoSizeTextTypeUniformWithConfiguration(18,24,1,android.util.TypedValue.COMPLEX_UNIT_SP);brand.setTypeface(null,Typeface.BOLD);brand.setPadding(page==0?dp(10):0,0,0,0);header.addView(brand,new LinearLayout.LayoutParams(0,dp(52),1));
@@ -165,8 +194,9 @@ public final class MainActivity extends Activity {
         gap(body,24);
         if(page==0&&viewSettings.connectionPosition.equals("bottom"))connectionDock();
         LinearLayout nav=new LinearLayout(this);nav.setPadding(dp(4),dp(4),dp(4),dp(4));nav.setBackground(shape(CARD,26));Appearance navColors=new Appearance(this,viewSettings);String[] labels={"Главная","Подписка","Настройки"},icons={"home","subscription","settings"};
-        for(int i=0;i<3;i++){final int next=i;boolean active=page==i;LinearLayout tab=new LinearLayout(this);tab.setOrientation(1);tab.setGravity(Gravity.CENTER);tab.setContentDescription(labels[i]);tab.setSelected(active);tab.setBackground(touchSurface(active?navColors.selected:CARD,22,0));ImageView icon=new ImageView(this);icon.setImageDrawable(new Ui.Glyph(icons[i],active?LIME:MUTED));tab.addView(icon,new LinearLayout.LayoutParams(dp(20),dp(20)));TextView label=text(labels[i],11,active?LIME:MUTED);label.setTypeface(null,active?Typeface.BOLD:Typeface.NORMAL);label.setSingleLine(true);label.setGravity(Gravity.CENTER);label.setPadding(0,dp(3),0,0);tab.addView(label);tab.setOnClickListener(v->{Ui.feedback(v);if(page!=next){if(next!=0)cancelPings();page=next;render();body.setAlpha(.86f);body.animate().alpha(1f).setDuration(160).start();if(next==1)handler.post(()->accountDue(false));}});LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(0,dp(50),1);nav.addView(tab,bounds);}LinearLayout.LayoutParams navBounds=new LinearLayout.LayoutParams(-1,-2);navBounds.setMargins(0,dp(4),0,dp(6));root.addView(nav,navBounds);
+        for(int i=0;i<3;i++){final int next=i;boolean active=page==i;LinearLayout tab=new LinearLayout(this);tab.setOrientation(1);tab.setGravity(Gravity.CENTER);tab.setContentDescription(labels[i]);tab.setSelected(active);tab.setBackground(touchSurface(active?navColors.selected:CARD,22,0));ImageView icon=new ImageView(this);icon.setImageDrawable(new Ui.Glyph(icons[i],active?LIME:MUTED));tab.addView(icon,new LinearLayout.LayoutParams(dp(20),dp(20)));TextView label=text(labels[i],11,active?LIME:MUTED);label.setTypeface(null,active?Typeface.BOLD:Typeface.NORMAL);label.setSingleLine(true);label.setGravity(Gravity.CENTER);label.setPadding(0,dp(3),0,0);tab.addView(label);tab.setOnClickListener(v->{Ui.feedback(v);if(page!=next){if(next!=0)cancelPings();page=next;render();if(next==1)handler.post(()->accountDue(false));}});Motion.pressable(tab,.94f);LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(0,dp(50),1);nav.addView(tab,bounds);}LinearLayout.LayoutParams navBounds=new LinearLayout.LayoutParams(-1,-2);navBounds.setMargins(0,dp(4),0,dp(6));root.addView(nav,navBounds);
 
+        if(enterFrom>=0&&contentScroll!=null){final View content=contentScroll;content.setAlpha(0f);content.setTranslationX(dp(page>enterFrom?14:-14));content.animate().alpha(1f).translationX(0f).setStartDelay(70).setDuration(Motion.LONG-50).setInterpolator(Motion.ENTER).start();enterFrom=-1;}
         root.setFocusableInTouchMode(true);root.requestFocus();restoringScroll=true;final int restoreY=scrollPositions[page];scroll.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){public boolean onPreDraw(){scroll.getViewTreeObserver().removeOnPreDrawListener(this);if(contentScroll==scroll){
             int destination=restoreY;
             if(page==0&&catalogHost!=null&&!pendingHomeSubscription.isEmpty()){
@@ -215,6 +245,8 @@ public final class MainActivity extends Activity {
             }
             hero.addView(info,new LinearLayout.LayoutParams(0,-2,1));
             PowerView power = new PowerView();
+            powerView = power;
+            Motion.pressable(power,.93f);
             power.setContentDescription(connectionAction(TunnelService.running));
             power.setEnabled(!TunnelService.busy);
             power.setOnClickListener(v->{Ui.feedback(v);toggle();});
@@ -265,7 +297,7 @@ public final class MainActivity extends Activity {
     private void renderCatalog(){
         if(!uiVisible||catalogHost==null||page!=0)return;catalogHost.removeAllViews();pingViews.clear();virtualLists.clear();Appearance a=new Appearance(this,viewSettings);
         if (!profiles.isEmpty()) {
-        allFilter.setSelected(!favoritesOnly);favoriteFilter.setSelected(favoritesOnly);allFilter.setBackground(touchSurface(!favoritesOnly?a.selected:CARD,22,0));favoriteFilter.setBackground(touchSurface(favoritesOnly?a.selected:CARD,22,0));allFilter.setTextColor(!favoritesOnly?LIME:MUTED);favoriteFilter.setTextColor(favoritesOnly?LIME:MUTED);allFilter.setContentDescription("Все серверы");favoriteFilter.setContentDescription("Избранные серверы");sortButton.setSelected(!catalogSort.equals("default"));sortButton.setBackground(touchSurface(sortButton.isSelected()?a.selected:CARD,22,0));
+        boolean filterChanged=allFilter.isSelected()==favoritesOnly&&allFilter.getBackground()!=null;allFilter.setSelected(!favoritesOnly);favoriteFilter.setSelected(favoritesOnly);allFilter.setBackground(touchSurface(!favoritesOnly?a.selected:CARD,22,0));favoriteFilter.setBackground(touchSurface(favoritesOnly?a.selected:CARD,22,0));if(filterChanged){Motion.tint(allFilter,favoritesOnly?a.selected:CARD,!favoritesOnly?a.selected:CARD);Motion.tint(favoriteFilter,!favoritesOnly?a.selected:CARD,favoritesOnly?a.selected:CARD);Motion.enter(catalogHost,0);}allFilter.setTextColor(!favoritesOnly?LIME:MUTED);favoriteFilter.setTextColor(favoritesOnly?LIME:MUTED);allFilter.setContentDescription("Все серверы");favoriteFilter.setContentDescription("Избранные серверы");sortButton.setSelected(!catalogSort.equals("default"));sortButton.setBackground(touchSurface(sortButton.isSelected()?a.selected:CARD,22,0));
         }
         List<Profile> visible=ServerCatalog.select(profiles,subscriptions,"",favoritesOnly,catalogSort,latencies);
         Map<String,List<Profile>> groups=new LinkedHashMap<>();for(Profile profile:visible)groups.computeIfAbsent(profile.subscriptionId,key->new ArrayList<>()).add(profile);
@@ -307,6 +339,7 @@ public final class MainActivity extends Activity {
         dock.setEnabled(!busy);
         dock.setFocusable(true);
         dock.setOnClickListener(v->{Ui.feedback(v);toggle();});
+        Motion.pressable(dock,.98f);
         ImageView symbol = new ImageView(this);
         symbol.setPadding(dp(10),dp(10),dp(10),dp(10));
         symbol.setBackground(shape(Appearance.mix(start,ink,.14f),22));
@@ -336,7 +369,7 @@ public final class MainActivity extends Activity {
         serverRows(box,nodes);catalogHost.addView(box);gap(catalogHost,14);
     }
     private void serverRow(LinearLayout parent,Profile p){
-        boolean active=p.id.equals(TunnelService.running?TunnelService.activeProfileId:store.selected());Appearance a=new Appearance(this,viewSettings);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(11),dp(14),dp(11));row.setMinimumHeight(dp(62));row.setBackground(touchSurface(active?a.selected:CARD,18,0));View marker=new View(this);marker.setBackground(shape(active?LIME:Color.TRANSPARENT,4));row.addView(marker,new LinearLayout.LayoutParams(dp(3),dp(34)));LinearLayout column=new LinearLayout(this);column.setOrientation(1);column.setPadding(dp(12),0,dp(6),0);TextView name=text(p.name,15,active?LIME:TEXT);name.setMaxLines(2);name.setHorizontallyScrolling(false);name.setTag("server-name");name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setTypeface(null,Typeface.BOLD);column.addView(name);gap(column,4);LinearLayout details=new LinearLayout(this);details.setGravity(Gravity.CENTER_VERTICAL);TextView protocol=text(p.description(),11,MUTED);protocol.setSingleLine(true);protocol.setEllipsize(android.text.TextUtils.TruncateAt.END);details.addView(protocol,new LinearLayout.LayoutParams(0,-2,1));TextView latency=text(latency(p.id),12,MUTED);paintLatency(latency,p.id);latency.setGravity(Gravity.RIGHT);latency.setContentDescription((LatencyProbe.usesHttp(p,viewSettings)?viewSettings.pingMethod.equals("head")?"via Proxy HEAD":"via Proxy GET":"TCP")+"-пинг: "+p.name);pingViews.put(p.id,latency);latency.setTextSize(11);latency.setPadding(dp(6),0,0,0);details.addView(latency,new LinearLayout.LayoutParams(-2,-2));column.addView(details);row.addView(column,new LinearLayout.LayoutParams(0,-2,1));View favorite=Ui.tool(this,p.favorite?"star-filled":"star",(p.favorite?"Убрать из избранного: ":"В избранное: ")+p.name,a,()->toggleFavorite(p));favorite.setSelected(p.favorite);LinearLayout.LayoutParams favoriteBounds=new LinearLayout.LayoutParams(dp(44),dp(44));favoriteBounds.setMargins(dp(4),0,0,0);row.addView(favorite,favoriteBounds);row.setOnClickListener(v->selectServer(p));if(p.subscriptionId.isEmpty())row.setOnLongClickListener(v->{profileActions(p);return true;});row.setContentDescription("Выбрать сервер: "+p.name);parent.addView(new SwipePingRow(this,row,a,()->pingProfiles(Collections.singletonList(p)),()->deleteServer(p),p.name));View divider=new View(this);divider.setBackgroundColor(BORDER);LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,dp(.5f));line.setMargins(dp(16),0,dp(14),0);parent.addView(divider,line);
+        boolean active=p.id.equals(TunnelService.running?TunnelService.activeProfileId:store.selected());Appearance a=new Appearance(this,viewSettings);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(11),dp(14),dp(11));row.setMinimumHeight(dp(62));row.setBackground(touchSurface(active?a.selected:CARD,18,0));View marker=new View(this);marker.setBackground(shape(active?LIME:Color.TRANSPARENT,4));row.addView(marker,new LinearLayout.LayoutParams(dp(3),dp(34)));LinearLayout column=new LinearLayout(this);column.setOrientation(1);column.setPadding(dp(12),0,dp(6),0);TextView name=text(p.name,15,active?LIME:TEXT);name.setMaxLines(2);name.setHorizontallyScrolling(false);name.setTag("server-name");name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setTypeface(null,Typeface.BOLD);column.addView(name);gap(column,4);LinearLayout details=new LinearLayout(this);details.setGravity(Gravity.CENTER_VERTICAL);TextView protocol=text(p.description(),11,MUTED);protocol.setSingleLine(true);protocol.setEllipsize(android.text.TextUtils.TruncateAt.END);details.addView(protocol,new LinearLayout.LayoutParams(0,-2,1));TextView latency=text(latency(p.id),12,MUTED);paintLatency(latency,p.id);latency.setGravity(Gravity.RIGHT);latency.setContentDescription((LatencyProbe.usesHttp(p,viewSettings)?viewSettings.pingMethod.equals("head")?"via Proxy HEAD":"via Proxy GET":"TCP")+"-пинг: "+p.name);pingViews.put(p.id,latency);latency.setTextSize(11);latency.setPadding(dp(6),0,0,0);details.addView(latency,new LinearLayout.LayoutParams(-2,-2));column.addView(details);row.addView(column,new LinearLayout.LayoutParams(0,-2,1));View favorite=Ui.tool(this,p.favorite?"star-filled":"star",(p.favorite?"Убрать из избранного: ":"В избранное: ")+p.name,a,()->toggleFavorite(p));favorite.setSelected(p.favorite);LinearLayout.LayoutParams favoriteBounds=new LinearLayout.LayoutParams(dp(44),dp(44));favoriteBounds.setMargins(dp(4),0,0,0);row.addView(favorite,favoriteBounds);row.setOnClickListener(v->selectServer(p));Motion.pressable(row,.985f);if(p.subscriptionId.isEmpty())row.setOnLongClickListener(v->{profileActions(p);return true;});row.setContentDescription("Выбрать сервер: "+p.name);parent.addView(new SwipePingRow(this,row,a,()->pingProfiles(Collections.singletonList(p)),()->deleteServer(p),p.name));View divider=new View(this);divider.setBackgroundColor(BORDER);LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,dp(.5f));line.setMargins(dp(16),0,dp(14),0);parent.addView(divider,line);
     }
 
     private void deleteServer(Profile p){if(!editable())return;if(!updating.isEmpty()){toast("Дождитесь обновления подписок");return;}new AppDialog(this).setTitle("Удалить с этого устройства?").setMessage(p.name+(p.subscriptionId.isEmpty()?"\n\nБудет удалён только этот сервер.":"\n\nБудет удалён только сохранённый ключ. Сервер подписки может вернуться после обновления.")).setNegativeButton("Отмена",null).setPositiveButton("Удалить",(dialog,which)->{if(!editable())return;if(!updating.isEmpty()){toast("Дождитесь обновления подписок");return;}try{cancelPings();store.removeLocalProfile(p.id);load();render();toast("Сервер удалён с устройства");}catch(Exception failure){error("Сервер",failure.getMessage());}}).show();}
@@ -370,7 +403,7 @@ public final class MainActivity extends Activity {
     }
     void prepareForReset(){uiVisible=false;UiSignals.remove(runtimeChanged);handler.removeCallbacksAndMessages(null);cancelPings();pingWorkers.shutdownNow();io.shutdownNow();}
     private void cancelPings(){pingGeneration++;pingCancellation.cancel();pingCancellation=new SocksHttp.Cancellation();for(Future<?> task:pingTasks)task.cancel(true);pingTasks.clear();pingWorkers.purge();for(String id:pendingPingIds)latencies.remove(id);pendingPingIds.clear();}
-    private void pingResult(String id,long measured,int generation){runOnUiThread(()->{if(isDestroyed()||generation!=pingGeneration)return;pendingPingIds.remove(id);latencies.put(id,measured);TextView current=pingViews.get(id);if(current!=null)paintLatency(current,id);updatePingButtons();if(pendingPingIds.isEmpty()&&catalogSort.equals("latency"))renderCatalog();});}
+    private void pingResult(String id,long measured,int generation){runOnUiThread(()->{if(isDestroyed()||generation!=pingGeneration)return;pendingPingIds.remove(id);latencies.put(id,measured);TextView current=pingViews.get(id);if(current!=null){paintLatency(current,id);Motion.changed(current);}updatePingButtons();if(pendingPingIds.isEmpty()&&catalogSort.equals("latency"))renderCatalog();});}
 
     private void updatePingButtons(){for(Map.Entry<String,TextView> entry:groupPingButtons.entrySet()){TextView button=entry.getValue();boolean waiting=false;for(Profile p:profiles)if(p.subscriptionId.equals(entry.getKey())&&pendingPingIds.contains(p.id)){waiting=true;break;}button.setText(waiting?"…":"◴");button.setTextColor(waiting?LIME:MUTED);button.setEnabled(!waiting);}}
     private void showTunnelLogs(){
@@ -468,12 +501,20 @@ public final class MainActivity extends Activity {
     private final class PowerView extends View {
         final Paint paint=new Paint(3);
         PowerView(){super(MainActivity.this);setLayerType(View.LAYER_TYPE_SOFTWARE,null);setClickable(true);setFocusable(true);}
+        @Override protected void onAttachedToWindow(){super.onAttachedToWindow();syncPower();}
         @Override protected void onDraw(Canvas c){super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(getWidth(),getHeight())*.38f;
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(BORDER);c.drawCircle(x,y,r+dp(8),paint);
-            paint.setStyle(Paint.Style.FILL);paint.setColor(TunnelService.running?LIME:Appearance.mix(CARD,LIME,.13f));c.drawCircle(x,y,r,paint);
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeWidth(dp(5));paint.setColor(TunnelService.running?BG:LIME);
+            float level=Math.max(0f,Math.min(1f,powerLevel<0?(TunnelService.running?1f:0f):powerLevel));
+            if(powerGlow>0f&&powerGlow<1f){float wave=Motion.ENTER.getInterpolation(powerGlow);paint.setStyle(Paint.Style.FILL);paint.setColor(LIME);paint.setAlpha(Math.round(70*(1f-wave)));c.drawCircle(x,y,r+dp(10)*wave,paint);paint.setAlpha(255);}
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(Appearance.mix(BORDER,LIME,.35f*level));c.drawCircle(x,y,r+dp(8),paint);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(Appearance.mix(Appearance.mix(CARD,LIME,.13f),LIME,level));c.drawCircle(x,y,r,paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeWidth(dp(5));paint.setColor(Appearance.mix(LIME,BG,level));
             c.drawArc(x-dp(23),y-dp(23),x+dp(23),y+dp(23),-45,270,false,paint);c.drawLine(x,y-dp(30),x,y-dp(3),paint);
-            if(TunnelService.busy){paint.setStrokeWidth(dp(2));paint.setColor(LIME);c.drawArc(x-r-dp(12),y-r-dp(12),x+r+dp(12),y+r+dp(12),-90,90,false,paint);}
+            if(TunnelService.busy){
+                // Indeterminate ring: rotates steadily while its length breathes, like system progress indicators.
+                long now=SystemClock.uptimeMillis();float turn=(now%1400)/1400f*360f,phase=(now%1800)/1800f,sweep=50f+130f*Motion.STANDARD.getInterpolation(phase<.5f?phase*2f:2f-phase*2f);
+                paint.setStrokeWidth(dp(2.5f));paint.setColor(LIME);float ring=r+dp(8);c.drawArc(x-ring,y-ring,x+ring,y+ring,turn-90,sweep,false,paint);
+                if(Motion.enabled())postInvalidateOnAnimation();
+            }
         }
     }
 }
