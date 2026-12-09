@@ -136,7 +136,7 @@ internal static partial class Tests
         Check(Parser.Web(sub.WebUrl)==sub.WebUrl&&sub.WebUrl.Contains("synthetic-desktop-token-1?from=app"),
             "Personal website URL preserves magic token and query");
 
-        Check(homeButtons.Contains("⌂   Главная")&&homeButtons.Contains("⚙   Настройки")&&!homeButtons.Contains("▤   Подписка"),"Navigation keeps Home and Settings, and removes the Subscription tab");
+        Check(homeButtons.Contains("Главная")&&homeButtons.Contains("Настройки")&&!homeButtons.Contains("▤   Подписка"),"Navigation keeps Home and Settings, and removes the Subscription tab");
         typeof(MainWindow).GetMethod("Navigate",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,new object[]{1});Capture("settings");
         store.State.Preferences.Theme="light";typeof(MainWindow).GetField("page",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(window,0);typeof(MainWindow).GetMethod("RenderFrame",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,null);Capture("home-light");
         ParityUi(window,store,Capture);DualUi(window,Capture);window.Content=null;window.Close();Directory.Delete(folder,true);
