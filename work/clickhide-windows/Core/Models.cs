@@ -14,7 +14,7 @@ namespace ClickHide;
 internal static class Product
 {
     public const string DisplayName="Click";
-    public const string Version="0.4.13",Agent="ClickHide/0.4.13 (Windows)",Updates="https://updates.click-hide.ru/updates/windows/latest.json";
+    public const string Version="0.4.14",Agent="ClickHide/0.4.14 (Windows)",Updates="https://updates.click-hide.ru/updates/windows/latest.json";
     public static readonly JsonSerializerOptions Json=new(){WriteIndented=true,PropertyNameCaseInsensitive=true};
     public static string Base=>AppContext.BaseDirectory;
     public static string Exe=>Environment.ProcessPath??throw new IOException("Не найден файл приложения");
