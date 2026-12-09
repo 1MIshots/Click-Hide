@@ -9,8 +9,8 @@ android {
         applicationId 'app.aster.vpn'
         minSdk 26
         targetSdk 35
-        versionCode 70
-        versionName '0.12.7'
+        versionCode 72
+        versionName '0.12.8'
         ndk { abiFilters 'arm64-v8a' }
     }
     flavorDimensions 'distribution'
@@ -20,7 +20,7 @@ android {
             dimension 'distribution'
             applicationId 'ru.clickhide.click'
             targetSdk 36
-            versionCode 71
+            versionCode 73
             ndk { abiFilters 'arm64-v8a', 'x86_64' }
         }
     }
