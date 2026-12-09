@@ -17,10 +17,8 @@ internal sealed partial class MainWindow
         Grid searchBox=U.Pair(search,new Border{Width=0});TextBlock placeholder=U.Text("Поиск · название, протокол, подписка",11.5,p.Muted);placeholder.Margin=new(11,0,0,8);placeholder.IsHitTestVisible=false;searchBox.Children.Add(placeholder);
         placeholder.Visibility=catalogQuery.Length==0?Visibility.Visible:Visibility.Collapsed;
         search.TextChanged+=(_,_)=>{catalogQuery=search.Text;placeholder.Visibility=catalogQuery.Length==0?Visibility.Visible:Visibility.Collapsed;UpdateCatalog();};
-        (string Id,string Title)[] orders=new[]{("default","Как в подписке"),("name","По названию"),("latency","По задержке")};
-        Button? sort=null;sort=U.Button(orders.FirstOrDefault(x=>x.Id==store.State.CatalogSort).Title??orders[0].Title,()=>{Sheet choices=new(this,p,"Сортировка серверов");choices.Paragraph("По задержке: сначала успешные замеры за последние 5 минут. Без замера сервер остаётся в конце.");foreach(var order in orders){var option=order;choices.Body.Children.Add(U.Button((store.State.CatalogSort==option.Id?"✓  ":"")+option.Title,()=>{store.State.CatalogSort=option.Id;store.Save();sort!.Content=U.Dropdown(option.Title,p.Text);UpdateCatalog();choices.Close();},p));}choices.ShowDialog();},p);sort.Content=U.Dropdown(sort.Content?.ToString()??"",p.Text);sort.MinHeight=28;sort.Width=147;sort.FontSize=11.5;sort.Padding=new(8,4,8,4);sort.Margin=new(0);sort.HorizontalAlignment=HorizontalAlignment.Left;sort.ToolTip="Порядок серверов";System.Windows.Automation.AutomationProperties.SetName(sort,"Сортировка серверов");
-        catalogCount=U.Text("",10.5,p.Muted);catalogCount.Margin=new(0,7,0,0);catalogCount.ToolTip="Сдвиг вправо — пинг, влево — удалить. Правый клик — действия. По задержке: сначала успешные замеры. Результаты хранятся до 5 минут.";
-        return U.Stack(searchBox,sort,catalogCount);
+        catalogCount=U.Text("",10.5,p.Muted);catalogCount.Margin=new(0,7,0,0);catalogCount.ToolTip="Сдвиг вправо — пинг, влево — удалить. Правый клик — действия. Результаты хранятся до 5 минут.";
+        return U.Stack(searchBox,catalogCount);
     }
     private static T? FindVisual<T>(DependencyObject root) where T:DependencyObject{for(int i=0;i<System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);i++){DependencyObject child=System.Windows.Media.VisualTreeHelper.GetChild(root,i);if(child is T found)return found;T? nested=FindVisual<T>(child);if(nested!=null)return nested;}return null;}
     internal static bool IsCatalogAction(DependencyObject? source){for(DependencyObject? item=source;item!=null;item=CatalogParent(item)){if(item is Button)return true;if(item is ListBoxItem)return false;}return false;}
@@ -31,7 +29,7 @@ internal sealed partial class MainWindow
         try
         {
             var scroller=FindVisual<System.Windows.Controls.ScrollViewer>(servers);double offset=scroller?.VerticalOffset??0;
-            var values=ServerCatalog.Select(store.State,catalogQuery,Latency);
+            var values=ServerCatalog.Select(store.State,catalogQuery,Latency,"default");
             for(int i=0;i<values.Count;i++)
             {
                 Node node=values[i];NodeRow? row=rows.FirstOrDefault(r=>ReferenceEquals(r.Model,node));

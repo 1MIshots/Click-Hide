@@ -7,14 +7,14 @@ namespace ClickHide;
 // Filtering never changes the selected or active server, nor the provider's order.
 internal static class ServerCatalog
 {
-    internal static IReadOnlyList<Node> Select(AppState state,string query,Func<Node,long?> latency)
+    internal static IReadOnlyList<Node> Select(AppState state,string query,Func<Node,long?> latency,string? order=null)
     {
         string[] terms=(query??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
         Dictionary<string,string> owners=state.Subscriptions.GroupBy(s=>s.Id).ToDictionary(g=>g.Key,g=>SubscriptionLabels.Title(g.First())+" "+SubscriptionLabels.Account(g.First()),StringComparer.Ordinal);
         bool filtered=state.HomeSubscription.Length>0&&state.Subscriptions.Any(s=>s.Id==state.HomeSubscription);
         IEnumerable<Node> values=state.Nodes.Where(n=>(!filtered||n.SubscriptionId==state.HomeSubscription));
         values=values.Where(n=>{string text=n.Name+" "+n.Kind+" "+n.Description+" "+owners.GetValueOrDefault(n.SubscriptionId,"");return terms.All(t=>text.Contains(t,StringComparison.OrdinalIgnoreCase));});
-        return (state.CatalogSort switch
+        return ((order??state.CatalogSort) switch
         {
             "name"=>values.OrderBy(n=>n.Name,StringComparer.OrdinalIgnoreCase),
             "latency"=>values.Select(n=>(Node:n,Delay:latency(n))).OrderBy(v=>v.Delay is >=0?0:1).ThenBy(v=>v.Delay is >=0?v.Delay:long.MaxValue).Select(v=>v.Node),

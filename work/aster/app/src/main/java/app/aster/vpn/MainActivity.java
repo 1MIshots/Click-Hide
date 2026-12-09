@@ -31,7 +31,7 @@ public final class MainActivity extends Activity {
     private boolean startRequested=false,launchActionsDone;private long automaticPingRevision=-1;
     private LinearLayout root,body,catalogHost;
     private FrameLayout stage;private final List<View> leaving=new ArrayList<>();private PowerView powerView;private int enterFrom=-1;private float powerLevel=-1,powerGlow,powerTarget=-1;private android.animation.ValueAnimator powerAnimator;
-    private View sortButton;private String catalogSort="default";private final Map<String,String> profileSignatures=new HashMap<>();
+    private final String catalogSort="default";private final Map<String,String> profileSignatures=new HashMap<>();
     private TextView timer,memory;
     private AppSettings viewSettings;private boolean lightAppearance;
     private ScrollView contentScroll;
@@ -50,7 +50,7 @@ public final class MainActivity extends Activity {
     private final Runnable runtimeChanged=()->{if(!uiVisible)return;boolean changed=store.revision()!=loadedRevision||SubscriptionRefresh.revision()!=loadedRefreshRevision;if(changed)load();render();};
     private final Runnable ticker=new Runnable(){public void run(){if(!uiVisible||page!=0||viewSettings==null)return;updateTimer();if(TunnelService.running||viewSettings.memoryMonitor)handler.postDelayed(this,TunnelService.running?Math.max(16,1000-Math.max(0,SystemClock.elapsedRealtime()-TunnelService.connectedAt)%1000):5000);}};
     @Override public void onCreate(Bundle saved) {
-        super.onCreate(saved);IdleShutdown.resume(this);createdTextScale=AppSettings.load(this).textScale;store=new ProfileStore(this);catalogSort=getSharedPreferences("aster",0).getString("catalogSort","default");if(!Arrays.asList(ServerCatalog.SORTS).contains(catalogSort))catalogSort="default";
+        super.onCreate(saved);IdleShutdown.resume(this);createdTextScale=AppSettings.load(this).textScale;store=new ProfileStore(this);
         if(saved!=null){
             launchActionsDone=saved.getBoolean("launchActionsDone");
             int[] positions=saved.getIntArray("scroll");
@@ -315,7 +315,7 @@ public final class MainActivity extends Activity {
         }
         if(viewSettings.memoryMonitor){memory=text("ОЗУ Click…",11,MUTED);memory.setPadding(dp(4),0,0,dp(10));memory.setContentDescription("ОЗУ Click");body.addView(memory);lastMemoryAt=0;updateTimer();}
         if(!TunnelService.error.isEmpty()){TextView error=text(TunnelService.error,12,0xffef9999);error.setPadding(dp(14),dp(12),dp(14),dp(12));error.setBackground(shape(a.announcement,14));error.setOnClickListener(v->error("Подключение",TunnelService.error));body.addView(error);gap(body,12);}
-        catalogControls();catalogHost=new LinearLayout(this);catalogHost.setOrientation(1);body.addView(catalogHost);renderCatalog();
+        catalogHost=new LinearLayout(this);catalogHost.setOrientation(1);body.addView(catalogHost);renderCatalog();
     }
 
     private void reconcileMeasurements(List<Profile> fresh)throws Exception{
@@ -324,26 +324,8 @@ public final class MainActivity extends Activity {
         if(!changed.isEmpty()){cancelPings();ProviderPings.invalidate(changed);for(String id:changed)latencies.remove(id);}
         latencies.keySet().retainAll(next.keySet());profileSignatures.clear();profileSignatures.putAll(next);
     }
-    private void catalogControls() {
-        if (profiles.isEmpty() && subscriptions.isEmpty()) return;
-        LinearLayout controls = new LinearLayout(this);
-        controls.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text("Серверы",20,TEXT);
-        title.setTypeface(null,Typeface.BOLD);
-        controls.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        if(!profiles.isEmpty()){
-            sortButton=Ui.tool(this,"sort","Сортировка серверов",new Appearance(this,viewSettings),this::chooseCatalogSort);
-            controls.addView(sortButton,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        }
-        body.addView(controls);
-        gap(body,12);
-    }
-    private void chooseCatalogSort(){String[] labels={"Порядок провайдера","По названию","По задержке"};int selected=Arrays.asList(ServerCatalog.SORTS).indexOf(catalogSort);new AppDialog(this).setTitle("Сортировка серверов").setSingleChoiceItems(labels,selected,(dialog,index)->{catalogSort=ServerCatalog.SORTS[index];getSharedPreferences("aster",0).edit().putString("catalogSort",catalogSort).apply();dialog.dismiss();renderCatalog();}).setNegativeButton("Отмена",null).show();}
     private void renderCatalog(){
         if(!uiVisible||catalogHost==null||page!=0)return;catalogHost.removeAllViews();pingViews.clear();virtualLists.clear();Appearance a=new Appearance(this,viewSettings);
-        if (!profiles.isEmpty()) {
-            sortButton.setSelected(!catalogSort.equals("default"));sortButton.setBackground(touchSurface(sortButton.isSelected()?a.selected:CARD,22,0));
-        }
         List<Profile> visible=ServerCatalog.select(profiles,subscriptions,"",catalogSort,latencies);
         Map<String,List<Profile>> groups=new LinkedHashMap<>();for(Profile profile:visible)groups.computeIfAbsent(profile.subscriptionId,key->new ArrayList<>()).add(profile);
         for(Subscription sub:subscriptions)subscriptionCard(sub,groups.getOrDefault(sub.id,Collections.emptyList()));
