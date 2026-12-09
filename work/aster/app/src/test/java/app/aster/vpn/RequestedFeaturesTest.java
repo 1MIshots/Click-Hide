@@ -32,6 +32,16 @@ public final class RequestedFeaturesTest extends Instrumentation {
     private View root(){return screen.getWindow().getDecorView();}
     private void close(){if(screen!=null&&!screen.isDestroyed())runOnMainSync(screen::finish);screen=null;idle();}
     private void click(String label)throws Exception{View view=UiReleaseTest.text(root(),label);if(view==null)view=UiReleaseTest.desc(root(),label);if(view==null)throw new Exception("Missing action "+label);View target=view;runOnMainSync(()->{target.requestRectangleOnScreen(new android.graphics.Rect(0,0,target.getWidth(),target.getHeight()),true);target.performClick();});idle();}
+    private void chooseDialogOption(String label)throws Exception{
+        android.view.accessibility.AccessibilityNodeInfo window=getUiAutomation().getRootInActiveWindow();
+        if(window!=null)for(android.view.accessibility.AccessibilityNodeInfo item:window.findAccessibilityNodeInfosByText(label)){
+            if(!label.contentEquals(item.getText()==null?"":item.getText()))continue;
+            for(android.view.accessibility.AccessibilityNodeInfo target=item;target!=null;target=target.getParent()){
+                if(target.isClickable()&&target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)){idle();return;}
+            }
+        }
+        throw new Exception("Missing dialog option "+label);
+    }
     private int id(String title){return 0x05000000|(title.hashCode()&0x00ffffff);}
     private void capture(String name)throws Exception{idle();Thread.sleep(160);Bitmap image=getUiAutomation().takeScreenshot();File folder=getTargetContext().getExternalFilesDir("qa-01115");folder.mkdirs();try(OutputStream out=new FileOutputStream(new File(folder,stage+"-"+name+".png"))){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();}
     private Object field(Object owner,String name)throws Exception{java.lang.reflect.Field f=owner.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(owner);}
@@ -139,10 +149,20 @@ public final class RequestedFeaturesTest extends Instrumentation {
     private void screens()throws Exception{
         open("providers");for(String label:new String[]{"Автообновление","Интервал обновления","Уведомлять об обновлениях","Обновлять при запуске","Пинг при запуске","Пинг при обновлении","Напомнить за 3 дня"})check(UiReleaseTest.text(root(),label)!=null,"Provider page exposes "+label);capture("providers");
         Switch launch=screen.findViewById(id("Пинг при запуске")),update=screen.findViewById(id("Пинг при обновлении"));runOnMainSync(()->{launch.setChecked(true);update.setChecked(true);});click("Сохранить");screen=null;check(AppSettings.load(getTargetContext()).pingOnLaunch&&AppSettings.load(getTargetContext()).pingOnUpdate,"Provider switches save through Done");
-        AppSettings settings=AppSettings.load(getTargetContext());settings.pingOnLaunch=false;settings.pingOnUpdate=false;settings.appMode="exclude";settings.packages.add("ru.gosuslugi.gosuslugi");settings.save(getTargetContext());
-        open("app-proxy");check(UiReleaseTest.desc(root(),"Обход")!=null&&UiReleaseTest.desc(root(),"Только через туннель")!=null,"Application selector exposes both VPN routing modes");
-        EditText search=screen.findViewById(0x07001116);runOnMainSync(()->search.setText("gosuslugi"));await(()->UiReleaseTest.text(root(),"ru.gosuslugi.gosuslugi")!=null,10000);check(UiReleaseTest.text(root(),"Выбрано приложений: 1")!=null,"Application search retains the persisted selection");capture("app-proxy");
-        runOnMainSync(()->search.setText(""));click("Только через туннель");ActivityMonitor rotation=addMonitor(SettingsActivity.class.getName(),null,false);runOnMainSync(screen::recreate);screen=waitForMonitorWithTimeout(rotation,6000);removeMonitor(rotation);idle();check(screen!=null&&UiReleaseTest.desc(root(),"Только через туннель").isSelected(),"Application routing draft survives screen recreation");click("Сохранить");screen=null;check(AppSettings.load(getTargetContext()).appMode.equals("include"),"Only-selected mode persists through Done");
+        String fixturePackage="ru.gosuslugi.gosuslugi";
+        AppSettings settings=AppSettings.load(getTargetContext());settings.pingOnLaunch=false;settings.pingOnUpdate=false;settings.appMode="exclude";settings.automaticDirectApps=false;settings.directPackages.add(fixturePackage);settings.save(getTargetContext());
+        open("app-proxy");click("Настройки списков");
+        check(UiReleaseTest.desc(root(),"Список напрямую")!=null&&UiReleaseTest.desc(root(),"Список через VPN")!=null,"Application selector exposes both route lists");
+        EditText search=screen.findViewById(0x07001116);runOnMainSync(()->search.setText("gosuslugi"));
+        await(()->UiReleaseTest.text(root(),fixturePackage)!=null,10000);
+        TextView directBadge=(TextView)UiReleaseTest.desc(root(),"Маршрут "+fixturePackage+": Напрямую");
+        check(directBadge!=null&&directBadge.getCompoundDrawablesRelative()[0] instanceof Ui.Glyph,"Application search retains the route and shows its drawn icon");capture("app-proxy");
+        click("Изменить");chooseDialogOption("Через VPN");
+        TextView vpnBadge=(TextView)UiReleaseTest.desc(root(),"Маршрут "+fixturePackage+": Через VPN");
+        check(vpnBadge!=null&&vpnBadge.getCompoundDrawablesRelative()[0] instanceof Ui.Glyph,"Selecting VPN updates the route and its icon");
+        click("Сохранить");screen=null;
+        AppSettings savedRoutes=AppSettings.load(getTargetContext());
+        check(savedRoutes.vpnPackages.contains(fixturePackage)&&!savedRoutes.directPackages.contains(fixturePackage),"VPN route replaces the direct route when saved");
         open("backup");for(String label:new String[]{"Создать резервную копию","Показать QR","Копировать ссылку","Восстановить","Выбрать файл"})check(UiReleaseTest.text(root(),label)!=null,"Backup screen exposes "+label);capture("backup");
         click("Дополнительные параметры");check(screen.findViewById(0x07001131).isShown()&&screen.findViewById(0x07001132).isShown(),"Advanced backup contents can be expanded");capture("backup-options");close();
         settings.appMode="off";settings.packages.clear();settings.save(getTargetContext());
