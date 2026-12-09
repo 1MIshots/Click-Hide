@@ -66,6 +66,7 @@ final class AppDialog extends AlertDialog.Builder {
                 decor.removeOnLayoutChangeListener(this);
                 TextView message = dialog.findViewById(android.R.id.message);
                 if (message != null) message.setTextColor(colors.text);
+                Ui.polish(decor,colors,false);
                 for (int id : new int[]{DialogInterface.BUTTON_POSITIVE,DialogInterface.BUTTON_NEGATIVE,DialogInterface.BUTTON_NEUTRAL}) {
                     TextView button = dialog.getButton(id);
                     if (button != null) {
