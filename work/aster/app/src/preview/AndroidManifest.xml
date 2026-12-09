@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Preview (CI test) build only: own name and provider authorities, so it installs next to the release app. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application android:label="ClickHide Тест" tools:replace="android:label">
+        <provider android:name=".SubscriptionShareProvider" android:authorities="app.aster.vpn.preview.share" tools:replace="android:authorities" />
+        <provider android:name=".UpdateFileProvider" android:authorities="app.aster.vpn.preview.updates" tools:replace="android:authorities" />
+    </application>
+</manifest>

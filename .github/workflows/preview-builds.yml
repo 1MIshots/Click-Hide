@@ -1,0 +1,58 @@
+# Test builds for pull requests. Download them from the run's "Artifacts" section.
+# Android: debug-signed "ClickHide Тест" (app.aster.vpn.preview), installs next to the release app.
+# Windows: portable folder from build.ps1, unsigned for the update feed.
+name: Preview builds
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK packages
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.1.0" "ndk;29.0.14206865" > /dev/null
+      - name: Pinned native dependencies
+        shell: pwsh
+        working-directory: work/aster
+        run: ./bootstrap.ps1
+      - name: Build test APK
+        working-directory: work/aster
+        run: chmod +x gradlew && ./gradlew --no-daemon assemblePreview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClickHide-Android-test
+          path: work/aster/app/build/outputs/apk/preview/*.apk
+          retention-days: 14
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build portable app
+        shell: pwsh
+        working-directory: work/clickhide-windows
+        run: ./build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClickHide-Windows-test
+          path: work/clickhide-windows/dist/ClickHide
+          retention-days: 14
