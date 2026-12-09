@@ -4,8 +4,8 @@
 
 | Клиент | Исходники | Текущая версия |
 | --- | --- | --- |
-| Android | [work/aster](work/aster) | [0.12.7 (70)](https://github.com/1MIshots/Click-Hide/releases/tag/android-v0.12.7) |
-| Windows | [work/clickhide-windows](work/clickhide-windows) | [0.4.12 (19)](https://github.com/1MIshots/Click-Hide/releases/tag/windows-v0.4.12) |
+| Android | [work/aster](work/aster) | [0.12.9 (74)](https://github.com/1MIshots/Click-Hide/releases/tag/android-v0.12.9) |
+| Windows | [work/clickhide-windows](work/clickhide-windows) | [0.4.14 (21)](https://github.com/1MIshots/Click-Hide/releases/tag/windows-v0.4.14) |
 
 ## Локальная сборка
 

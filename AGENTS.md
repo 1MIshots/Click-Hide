@@ -18,3 +18,4 @@
   user subscription URLs or perform real payments/device deletions to test a build.
 - Windows must create a current-user Start-menu shortcut. The desktop shortcut is
   optional. Internal application pages use in-window navigation, not extra windows.
+- Publish new Android and Windows builds to GitHub Releases in `1MIshots/Click-Hide` as part of the existing release workflow. Use separate platform tags and attach the direct-install Android APK or the Windows installer and x64 ZIP as applicable. Point the tags at the matching source and verify the uploaded assets.
