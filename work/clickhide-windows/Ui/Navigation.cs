@@ -21,7 +21,7 @@ internal sealed partial class MainWindow
         if(closed)return;
         UIElement[] previous=pageHost.Children.Cast<UIElement>().ToArray();
         pageHost.Children.Clear();details.Add(new(){Key=key,Previous=previous});
-        pageHost.Children.Add(view);UpdateTicker();
+        pageHost.Children.Add(view);Motion.Arrive(view,28,0);UpdateTicker();
     }
     internal void CloseDetail(object key)
     {
@@ -29,8 +29,8 @@ internal sealed partial class MainWindow
         DetailEntry item=details[index];
         if(index<details.Count-1){details[index+1].Previous=item.Previous;details.RemoveAt(index);return;}
         details.RemoveAt(index);pageHost.Children.Clear();
-        if(details.Count==0&&pageDirty){pageDirty=false;RenderPage();}
-        else foreach(UIElement element in item.Previous)pageHost.Children.Add(element);
+        if(details.Count==0&&pageDirty){pageDirty=false;RenderPage();foreach(UIElement element in pageHost.Children)Motion.Arrive(element,-18,0);}
+        else foreach(UIElement element in item.Previous){pageHost.Children.Add(element);Motion.Arrive(element,-18,0);}
         UpdateTicker();
     }
     private void Confirm(string title,string description,string button,Func<Task> action)
