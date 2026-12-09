@@ -1,7 +1,7 @@
 package app.aster.vpn;
 
 final class AppInfo {
-    static final String VERSION="0.12.10";
+    static final String VERSION="0.12.11";
     static final String DISPLAY_NAME="Click";
     static final String BOT_URL="https://t.me/ClickHide_bot";
     static final String SUPPORT_URL="https://t.me/ClickHideSupport";

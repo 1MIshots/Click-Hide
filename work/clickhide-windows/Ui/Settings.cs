@@ -96,7 +96,8 @@ internal sealed partial class MainWindow
             Add(U.Stack(U.Text("Свой цвет · оттенок",13,p.Text,true),hue));
             hex=Field("Свой цвет · HEX",draft.Accent);hex.MaxLength=7;hex.FontFamily=new("Consolas");
             hex.TextChanged+=(_,_)=>{string v=hex.Text.Trim();if(!v.StartsWith('#'))v="#"+v;if(!System.Text.RegularExpressions.Regex.IsMatch(v,"^#[0-9A-Fa-f]{6}$"))return;draft.Accent=v.ToUpperInvariant();if(!syncing){syncing=true;hue.Value=HueOf(draft.Accent);syncing=false;}Refresh();};
-            hue.ValueChanged+=(_,_)=>{if(syncing)return;syncing=true;Color c=Hsv(hue.Value);hex.Text=$"#{c.R:X2}{c.G:X2}{c.B:X2}";syncing=false;};hue.Value=HueOf(draft.Accent);
+            hue.ValueChanged+=(_,_)=>{if(syncing)return;syncing=true;Color c=Hsv(hue.Value);hex.Text=$"#{c.R:X2}{c.G:X2}{c.B:X2}";syncing=false;};
+            syncing=true;hue.Value=HueOf(draft.Accent);syncing=false;
             system=Toggle("Цвет акцента Windows",draft.SystemAccent,Palette.WindowsAccent()==null?"Цвет Windows не найден, используется выбранный выше.":"Берётся из «Параметры → Персонализация → Цвета». Яркость подстраивается под тему.");
             system.Checked+=(_,_)=>{draft.SystemAccent=true;Refresh();};system.Unchecked+=(_,_)=>{draft.SystemAccent=false;Refresh();};
             Group("Форма");Choice("Углы",draft.CornerRadius.ToString(),new[]{("12","Строгие"),("20","Обычные"),("28","Круглые")},v=>{draft.CornerRadius=int.Parse(v);Refresh();});

@@ -141,7 +141,7 @@ internal static partial class Tests
         Check(homeButtons.Contains("Главная")&&homeButtons.Contains("Настройки")&&!homeButtons.Contains("▤   Подписка"),"Navigation keeps Home and Settings, and removes the Subscription tab");
         typeof(MainWindow).GetMethod("Navigate",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,new object[]{1});Capture("settings");
         store.State.Preferences.Theme="light";typeof(MainWindow).GetField("page",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(window,0);typeof(MainWindow).GetMethod("RenderFrame",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,null);Capture("home-light");
-        ParityUi(window,store,Capture);DualUi(window,Capture);window.Content=null;window.Close();Directory.Delete(folder,true);
+        ParityUi(window,store,Capture);DualUi(window,Capture);AppearanceUi(window,store,Capture);window.Content=null;window.Close();Directory.Delete(folder,true);
     }
     sealed class FakeHttp:HttpMessageHandler
     {

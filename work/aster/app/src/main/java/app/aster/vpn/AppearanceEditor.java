@@ -35,7 +35,9 @@ final class AppearanceEditor extends LinearLayout {
         title("Размер текста");choices(new String[]{"Меньше","Обычный","Больше"},new String[]{"90","100","110"},3,sizeButtons,"Размер текста: ",value->{draft.textScale=Integer.parseInt(value);update();});help("Масштаб всего интерфейса с учётом системного размера текста.");
         title("Кнопка подключения");choices(new String[]{"Внизу экрана","В карточке"},new String[]{"bottom","card"},2,positionButtons,"Кнопка VPN: ",value->{draft.connectionPosition=value;update();});help("Внизу кнопка всегда под рукой и остаётся на месте при прокрутке серверов.");
         choices(Appearance.BUTTON_STYLE_NAMES,Appearance.BUTTON_STYLES,3,styleButtons,"Стиль кнопки: ",value->{draft.connectionStyle=value;update();});help("Вид кнопки, пока VPN выключен.");
-        title("Иконка приложения");choices(AppIcons.NAMES,AppIcons.KEYS,3,iconButtons,"Иконка: ",value->{draft.appIcon=value;update();});for(int i=0;i<iconButtons.size();i++){TextView b=iconButtons.get(i);b.setCompoundDrawablesRelative(iconDot(AppIcons.COLORS[i]),null,null,null);b.setCompoundDrawablePadding(dp(6));b.setTextSize(12);}
+        android.content.res.Configuration config=getResources().getConfiguration();
+        int iconColumns=config.screenWidthDp<400||config.fontScale>1.15f?2:3;
+        title("Иконка приложения");choices(AppIcons.NAMES,AppIcons.KEYS,iconColumns,iconButtons,"Иконка: ",value->{draft.appIcon=value;update();});for(int i=0;i<iconButtons.size();i++){TextView b=iconButtons.get(i);b.setCompoundDrawablesRelative(iconDot(AppIcons.COLORS[i]),null,null,null);b.setCompoundDrawablePadding(dp(6));b.setTextSize(12);}
         help("Значок на рабочем столе. Лаунчер обновит его через несколько секунд, ярлык может переместиться в меню приложений.");
         haptics=toggle("Виброотклик","Лёгкий отклик при нажатиях. Учитывает настройки Android.",draft.haptics,value->draft.haptics=value);
         calm=toggle("Меньше анимации","Экраны и кнопки меняются без движения. Системная настройка Android тоже учитывается.",draft.reduceMotion,value->draft.reduceMotion=value);
