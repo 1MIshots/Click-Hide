@@ -15,7 +15,9 @@ internal static class Motion
 {
     /// <summary>Set by the live main window. Preview windows leave it off.</summary>
     internal static bool Live;
-    internal static bool Enabled=>Live&&SystemParameters.ClientAreaAnimation&&RenderCapability.Tier>0;
+    /// <summary>In-app "Less motion" preference, applied whenever the palette is installed.</summary>
+    internal static bool Reduced;
+    internal static bool Enabled=>Live&&!Reduced&&SystemParameters.ClientAreaAnimation&&RenderCapability.Tier>0;
     /// <summary>Material 3 emphasized decelerate: elements arriving.</summary>
     internal static readonly IEasingFunction Enter=Freeze(new Bezier(0.05,0.7,0.1,1));
     /// <summary>Material 3 emphasized accelerate: elements leaving.</summary>

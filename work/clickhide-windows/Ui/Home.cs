@@ -36,16 +36,16 @@ internal sealed partial class MainWindow
         AttachServerGestures();Grid.SetRow(servers,1);serverArea.Children.Add(servers);
         catalogEmptyTitle=U.Text("",18,p.Text,true);catalogEmptyNote=U.Text("",12,p.Muted);Button reset=U.Button(store.State.Nodes.Count==0?"Добавить подписку":"Сбросить фильтры",()=>{if(store.State.Nodes.Count==0){ImportDialog();return;}catalogQuery="";store.State.HomeSubscription="";store.Save();RenderPage();},p);
         catalogEmpty=new(){Background=p.Card,Padding=new Thickness(18),VerticalAlignment=VerticalAlignment.Top,Child=U.Stack(catalogEmptyTitle,new Border{Height=8},catalogEmptyNote,new Border{Height=10},reset)};Grid.SetRow(catalogEmpty,1);serverArea.Children.Add(catalogEmpty);
-        Border serverCard=new(){Background=p.Card,BorderBrush=p.Border,BorderThickness=new(1),CornerRadius=new(14),Child=serverArea};U.RoundClip(serverArea,13);columns.Children.Add(serverCard);
+        Border serverCard=new(){Background=p.Card,BorderBrush=p.Border,BorderThickness=new(1),CornerRadius=new(p.R(14)),Child=serverArea};U.RoundClip(serverArea,p.R(13));columns.Children.Add(serverCard);
 
         Grid connection=new();connection.RowDefinitions.Add(new(){Height=GridLength.Auto});connection.RowDefinitions.Add(new(){Height=GridLength.Auto});connection.RowDefinitions.Add(new(){Height=GridLength.Auto});
         StackPanel status=new();status.Children.Add(U.Text("СОЕДИНЕНИЕ",10,p.Muted,true));U.Gap(status,12);
         connectionState=U.Text("Отключено",18,p.Text,true);status.Children.Add(connectionState);U.Gap(status,8);timerText=U.Text("00:00:00",27,p.Muted);timerText.FontFamily=new("Consolas");status.Children.Add(timerText);connection.Children.Add(status);
         StackPanel selected=new(){Margin=new Thickness(0,26,0,22)};activeFlag=new(){Width=32,Height=23,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,0,0,10)};selected.Children.Add(activeFlag);serverCaption=U.Text("ВЫБРАННЫЙ СЕРВЕР",9.5,p.Muted,true);selected.Children.Add(serverCaption);U.Gap(selected,6);activeName=U.Text("Добавьте подписку или выберите сервер",12.5,p.Text);selected.Children.Add(activeName);Grid.SetRow(selected,1);connection.Children.Add(selected);
         policyCaption=U.Text("ПРИ ПОДКЛЮЧЕНИИ",9,p.Muted,true);StackPanel policy=U.Stack(policyCaption,new Border{Height=7},U.Text(ConnectionOverview.Mode(store.State.Preferences),11.5,p.Accent,true),new Border{Height=7},U.Text(ConnectionOverview.Rules(store.State.Preferences),10.5,p.Muted));policy.Margin=new(0,0,0,15);selected.Children.Add(new Border{Height=18});selected.Children.Add(policy);
-        memoryLabel=U.Text("",10,p.Muted);memoryLabel.Margin=new(0,0,0,10);connectButton=U.Button("Включить VPN",()=>Perform(vpn.Running?Disconnect:ConnectSelected),p,true);connectButton.MinHeight=38;connectButton.FontSize=13;connectButton.Margin=new(0);proxyButton=U.Button("Данные локального прокси",ProxyDialog,p);proxyButton.FontSize=11;StackPanel footer=U.Stack(memoryLabel,connectButton,proxyButton);Grid.SetRow(footer,2);connection.Children.Add(footer);
+        memoryLabel=U.Text("",10,p.Muted);memoryLabel.Margin=new(0,0,0,10);connectButton=U.Button("Включить VPN",()=>Perform(vpn.Running?Disconnect:ConnectSelected),p,true);p.StyleConnect(connectButton);connectButton.MinHeight=38;connectButton.FontSize=13;connectButton.Margin=new(0);proxyButton=U.Button("Данные локального прокси",ProxyDialog,p);proxyButton.FontSize=11;StackPanel footer=U.Stack(memoryLabel,connectButton,proxyButton);Grid.SetRow(footer,2);connection.Children.Add(footer);
         heroState=null;
-        connectionCard=new(){VerticalAlignment=VerticalAlignment.Top,Background=p.Card,BorderBrush=p.Border,BorderThickness=new(1),CornerRadius=new(14),Padding=new Thickness(17),Child=connection};connectionCard.Child=U.Scroll(connection);columns.SizeChanged+=(_,_)=>connectionCard.MaxHeight=Math.Max(100,columns.ActualHeight);Grid.SetColumn(connectionCard,2);columns.Children.Add(connectionCard);
+        connectionCard=new(){VerticalAlignment=VerticalAlignment.Top,Background=p.Card,BorderBrush=p.Border,BorderThickness=new(1),CornerRadius=new(p.R(14)),Padding=new Thickness(17),Child=connection};connectionCard.Child=U.Scroll(connection);columns.SizeChanged+=(_,_)=>connectionCard.MaxHeight=Math.Max(100,columns.ActualHeight);Grid.SetColumn(connectionCard,2);columns.Children.Add(connectionCard);
         pageHost.Children.Add(home);UpdateCatalog();UpdateHero();
     }
     private StackPanel BuildSubscriptionSummary(string filter)
@@ -90,7 +90,7 @@ internal sealed partial class MainWindow
             {
                 U.Gap(content,8);TextBlock message=U.Text(announcement,11.5,p.Text);message.LineHeight=16;message.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;message.Tag="subscription-announcement";
                 // Auto-sized text is never clipped or wrapped in its own ScrollViewer.
-                content.Children.Add(new Border{Background=p.Field,CornerRadius=new(10),Padding=new Thickness(11,9,11,9),Child=message});
+                content.Children.Add(new Border{Background=p.Field,CornerRadius=new(p.R(10)),Padding=new Thickness(11,9,11,9),Child=message});
             }
             summary.Children.Add(new Border{Background=p.Card,BorderBrush=p.Border,BorderThickness=new(0,0,0,1),Padding=new Thickness(11,10,11,10),Child=content});
         }
