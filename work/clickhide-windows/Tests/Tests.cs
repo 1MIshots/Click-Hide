@@ -87,6 +87,8 @@ internal static partial class Tests
             state.Restore(backup,"test-password");Check(state.State.Nodes.Count==1&&state.State.Preferences.Accent=="#B79AFF","Encrypted backup restores settings and profiles");
             var prefs=JsonSerializer.Deserialize<Preferences>("{}")!;Check(prefs.RuDirect&&!prefs.Ipv6&&prefs.PingType=="GET","Old settings use intended defaults");
             Reject(()=>new Preferences{Accent="invalid"}.Validate(),"Invalid imported colors rejected");
+            Reject(()=>new Preferences{CornerRadius=13}.Validate(),"Unknown corner style rejected");Reject(()=>new Preferences{ButtonStyle="neon"}.Validate(),"Unknown connect button style rejected");Reject(()=>new Preferences{Theme="sepia"}.Validate(),"Unknown theme rejected");
+            foreach(string theme in Palette.Themes){var look=new Preferences{Theme=theme,Accent="#FFFF00",CornerRadius=28,ButtonStyle="outline",ReduceMotion=true};look.Validate();Palette palette=new(look);Color accent=((SolidColorBrush)palette.Accent).Color;Check(palette.Radius==1.4&&(palette.Light?Palette.Luminance(accent)<=.32:Palette.Luminance(accent)>=.38),"Custom accent stays readable in "+theme);}
             Check(NativeSession.Redact("https://provider.example/sub/secret "+Id+" test-secret",new Node{Config=new(){["password"]="test-secret"}})=="[URL скрыт] [ID] ***","Logs redact link tokens, UUIDs and passwords");
             const string tcpClose="ERROR[0019] [1 2.31s] connection: connection download closed: close tcp 172.19.0.1:46020->192.0.2.1:443: endpoint not connected";
             Check(NativeSession.IsTcpCloseNotice(tcpClose)&&NativeSession.IsTcpCloseNotice(tcpClose.Replace("download","upload")),"TCP close race is classified as diagnostic");

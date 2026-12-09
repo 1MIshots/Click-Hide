@@ -47,7 +47,13 @@ internal sealed class Preferences
     [System.Text.Json.Serialization.JsonIgnore]public bool TunEnabled=>TunnelMode!="proxy";
     [System.Text.Json.Serialization.JsonIgnore]public bool ProxyEnabled=>TunnelMode!="tun";
     public Uri ProbeUri(){if(PingUrl==null||PingUrl.Length>2048||!Uri.TryCreate(PingUrl,UriKind.Absolute,out Uri? u)||u.Scheme is not ("http" or "https")||u.UserInfo.Length>0||u.Fragment.Length>0||u.Host.Length==0||PingUrl.Any(char.IsControl))throw new Exception("Для пинга нужен HTTP/HTTPS URL без логина и фрагмента");return u;}
-    public string Theme{get;set;}="dark";public string Accent{get;set;}="#39DFC0";public string LogLevel{get;set;}="events";
+    public string Theme{get;set;}="dark";public string Accent{get;set;}="#39DFC0";
+    /// <summary>Takes the accent from the Windows personalisation colour instead of <see cref="Accent"/>.</summary>
+    public bool SystemAccent{get;set;}=false;
+    /// <summary>Corner style: 12 strict, 20 regular, 28 round. Layout and sizes do not change.</summary>
+    public int CornerRadius{get;set;}=20;
+    public string ButtonStyle{get;set;}="fill";
+    public bool ReduceMotion{get;set;}=false;public string LogLevel{get;set;}="events";
     public bool FragmentEnabled{get;set;}=false;public bool MuxEnabled{get;set;}=false;public bool NoiseEnabled{get;set;}=false;
     public int FragmentMin{get;set;}=50;public int FragmentMax{get;set;}=100;public int FragmentDelayMin{get;set;}=10;public int FragmentDelayMax{get;set;}=20;
     public int FragmentSplitMin{get;set;}=100;public int FragmentSplitMax{get;set;}=200;
@@ -70,7 +76,7 @@ internal sealed class Preferences
     public int Mtu{get;set;}=1400;public string Stack{get;set;}="mixed";
     public string ExtraDirect{get;set;}="gosuslugi.ru\n2ip.io";
     public void Validate(){ValidateTunnel();AppRules.Validate(this);if(DefaultRefreshHours<1||DefaultRefreshHours>168)throw new Exception("Интервал: 1–168 часов");
-        if(!new[]{"both","tun","proxy"}.Contains(TunnelMode)||!new[]{"time","status","both"}.Contains(PingDisplay)||ProxyPingTimeout<5000||ProxyPingTimeout>15000||ProxyPort<1024||ProxyPort>65535)throw new Exception("Проверьте режим туннеля, порт прокси (1024–65535) и таймаут Proxy (5–15 с)");ProbeUri();if(PingTimeout<500||PingTimeout>10000||Mtu<1280||Mtu>9000)throw new Exception("Проверьте таймаут (500–10000 мс) и MTU (1280–9000)");if(!new[]{"google","cloudflare","quad9"}.Contains(Dns)||!new[]{"GET","HEAD","TCP"}.Contains(PingType)||!new[]{"events","errors","diagnostic","none"}.Contains(LogLevel)||!new[]{"mixed","system","gvisor"}.Contains(Stack))throw new Exception("Некорректный режим настроек");if(!new[]{"dark","light","amoled","forest","system"}.Contains(Theme)||!System.Text.RegularExpressions.Regex.IsMatch(Accent,@"^#[0-9A-Fa-f]{6}$"))throw new Exception("Некорректное оформление");foreach(string d in Domains())Parser.Domain(d);}
+        if(!new[]{"both","tun","proxy"}.Contains(TunnelMode)||!new[]{"time","status","both"}.Contains(PingDisplay)||ProxyPingTimeout<5000||ProxyPingTimeout>15000||ProxyPort<1024||ProxyPort>65535)throw new Exception("Проверьте режим туннеля, порт прокси (1024–65535) и таймаут Proxy (5–15 с)");ProbeUri();if(PingTimeout<500||PingTimeout>10000||Mtu<1280||Mtu>9000)throw new Exception("Проверьте таймаут (500–10000 мс) и MTU (1280–9000)");if(!new[]{"google","cloudflare","quad9"}.Contains(Dns)||!new[]{"GET","HEAD","TCP"}.Contains(PingType)||!new[]{"events","errors","diagnostic","none"}.Contains(LogLevel)||!new[]{"mixed","system","gvisor"}.Contains(Stack))throw new Exception("Некорректный режим настроек");if(!Palette.Themes.Contains(Theme)||!new[]{12,20,28}.Contains(CornerRadius)||!new[]{"fill","gradient","outline"}.Contains(ButtonStyle)||!System.Text.RegularExpressions.Regex.IsMatch(Accent,@"^#[0-9A-Fa-f]{6}$"))throw new Exception("Некорректное оформление");foreach(string d in Domains())Parser.Domain(d);}
     public string[] Domains()=>ExtraDirect.Split(new[]{'\r','\n',' ',',',';'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Select(Parser.Domain).Distinct().Take(200).ToArray();
 }
 internal sealed class Node

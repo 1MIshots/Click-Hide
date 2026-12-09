@@ -31,11 +31,14 @@ final class Motion {
     static final Interpolator STANDARD=new PathInterpolator(0.2f,0f,0f,1f);
     static final long SHORT=150,MEDIUM=250,LONG=350;
 
-    static boolean enabled(){return ValueAnimator.areAnimatorsEnabled();}
+    /** In-app "Less motion" preference; Android's own "Remove animations" is honoured as well. */
+    static volatile boolean reduced;
+    static boolean enabled(){return !reduced&&ValueAnimator.areAnimatorsEnabled();}
 
     /** Gentle press feedback: the view sinks to 97% and springs back. Does not touch click handling. */
     static <T extends View> T pressable(T view){return pressable(view,.97f);}
     static <T extends View> T pressable(T view,float scale){
+        if(reduced)return view;
         StateListAnimator states=new StateListAnimator();
         states.addState(new int[]{android.R.attr.state_pressed,android.R.attr.state_enabled},scaleTo(view,scale,90,STANDARD));
         states.addState(new int[0],scaleTo(view,1f,260,new PathInterpolator(0.34f,1.45f,0.64f,1f)));

@@ -36,8 +36,10 @@ public final class AppSettings {
     public boolean dynamicColors=false,haptics=true;
     public int cornerRadius=20,serverTextSize=15;
     public boolean compactServers=true,showAnnouncement=true,showConnectionHint=false;
-    public static AppSettings load(Context context){try{return read(new JSONObject(context.getSharedPreferences("clickhide.settings",0).getString("settings","{}")));}catch(Exception invalid){return new AppSettings();}}
-    public void save(Context context)throws Exception{if(SettingsReset.inProgress)throw new Exception("Приложение сбрасывается");validate();if(!context.getSharedPreferences("clickhide.settings",0).edit().putString("settings",json().toString()).commit())throw new Exception("Настройки не сохранены");new ProfileStore(context).applyProviderDefaults(this);SubscriptionUpdater.schedule(context);UpdateJob.schedule(context);SubscriptionReminders.requestCheck(context);}
+    public String customAccent="#41E6BD",connectionStyle="gradient",appIcon="classic";
+    public boolean reduceMotion=false;
+    public static AppSettings load(Context context){AppSettings settings;try{settings=read(new JSONObject(context.getSharedPreferences("clickhide.settings",0).getString("settings","{}")));}catch(Exception invalid){settings=new AppSettings();}Appearance.applyGlobal(settings);return settings;}
+    public void save(Context context)throws Exception{if(SettingsReset.inProgress)throw new Exception("Приложение сбрасывается");validate();if(!context.getSharedPreferences("clickhide.settings",0).edit().putString("settings",json().toString()).commit())throw new Exception("Настройки не сохранены");Appearance.applyGlobal(this);AppIcons.apply(context,appIcon);new ProfileStore(context).applyProviderDefaults(this);SubscriptionUpdater.schedule(context);UpdateJob.schedule(context);SubscriptionReminders.requestCheck(context);}
     public static void reset(Context context)throws Exception{new AppSettings().save(context);}
     public void recommended(){ruDirect=true;ruGovBypass=false;secureDirectDns=false;connectionPosition="bottom";pingMethod="http";disconnectOnLock=true;memoryLimitMB=0;ipv6=false;DnsPresets.apply("google",this);bootstrapDns="8.8.8.8";}
     static AppSettings forProbe(JSONObject value){AppSettings settings=read(value);settings.pingUrl=value.optString("pingUrl",settings.pingUrl);settings.pingRounds=value.optInt("pingRounds",1);return settings;}
@@ -51,15 +53,15 @@ public final class AppSettings {
         AppRouting.migrate(settings,o.optInt("settingsVersion",0));settings.settingsVersion=9;settings.ruGovBypass=false;
         if(android.os.Build.VERSION.SDK_INT<31)settings.dynamicColors=false;
         if(Distribution.PLAY&&settings.tunnelMode.equals("proxy"))settings.tunnelMode="tun";
-        settings.cornerRadius=20;settings.serverTextSize=15;settings.compactServers=true;settings.showAnnouncement=true;settings.showConnectionHint=false;settings.pingRounds=1;settings.pingAuto=false;settings.routingEnabled=false;settings.excludedRoutes.clear();settings.directDomains.clear();settings.proxyDomains.clear();settings.blockDomains.clear();settings.defaultUserAgent="";settings.updateUrl=AppInfo.UPDATE_URL;settings.updateMirrorUrl="";settings.updateIntervalHours=24;
+        settings.serverTextSize=15;settings.compactServers=true;settings.showAnnouncement=true;settings.showConnectionHint=false;settings.pingRounds=1;settings.pingAuto=false;settings.routingEnabled=false;settings.excludedRoutes.clear();settings.directDomains.clear();settings.proxyDomains.clear();settings.blockDomains.clear();settings.defaultUserAgent="";settings.updateUrl=AppInfo.UPDATE_URL;settings.updateMirrorUrl="";settings.updateIntervalHours=24;
         return settings;}
     public void validate()throws Exception{
         if(Distribution.PLAY&&tunnelMode.equals("proxy"))throw new Exception("Выберите режим с VPN");
         ruGovBypass=false;
         AppRouting.prepare(this);AppRouting.validate(packages);if(!Arrays.asList("exclude","include").contains(appProxyMode))throw new Exception("Некорректный режим прокси по приложениям");
-        if(!Arrays.asList("dark","amoled","light","system","forest").contains(theme)||!Arrays.asList("off","include","exclude").contains(appMode)||!Arrays.asList("gvisor","system","mixed").contains(stack))throw new Exception("Некорректный режим приложения или туннеля");
+        if(!Arrays.asList(Appearance.THEMES).contains(theme)||!Arrays.asList("off","include","exclude").contains(appMode)||!Arrays.asList("gvisor","system","mixed").contains(stack))throw new Exception("Некорректный режим приложения или туннеля");
         if(!Arrays.asList("bottom","card").contains(connectionPosition)||!Arrays.asList(90,100,110).contains(textScale))throw new Exception("Некорректные параметры интерфейса");
-        if(!Arrays.asList(Appearance.ACCENTS).contains(accent)||!Arrays.asList(12,20,28).contains(cornerRadius)||serverTextSize<13||serverTextSize>17)throw new Exception("Некорректные параметры оформления");
+        if(!Arrays.asList(Appearance.ACCENTS).contains(accent)&&!accent.equals(Appearance.CUSTOM)||!customAccent.matches("#[0-9A-Fa-f]{6}")||!Arrays.asList(Appearance.BUTTON_STYLES).contains(connectionStyle)||!Arrays.asList(AppIcons.KEYS).contains(appIcon)||!Arrays.asList(12,20,28).contains(cornerRadius)||serverTextSize<13||serverTextSize>17)throw new Exception("Некорректные параметры оформления");
         if(!Arrays.asList("ipv4_only","prefer_ipv4","prefer_ipv6").contains(dnsStrategy)||!Arrays.asList("","chrome","firefox","safari","ios","android","random").contains(fingerprint)||!Arrays.asList("none","errors","events","diagnostic").contains(logLevel))throw new Exception("Некорректные параметры сети");
         if(mtu<1280||mtu>9000)throw new Exception("MTU: от 1280 до 9000");if(pingTimeout<500||pingTimeout>10000||pingRounds<1||pingRounds>5||pingInterval<15||pingInterval>3600)throw new Exception("Пинг: таймаут 500–10000 мс, 1–5 попыток, интервал 15–3600 с");
         if(proxyPingTimeout<5000||proxyPingTimeout>15000||!Arrays.asList("time","status","both").contains(pingDisplay))throw new Exception("Прокси-пинг: таймаут от 5 до 15 секунд; проверьте вид результата");

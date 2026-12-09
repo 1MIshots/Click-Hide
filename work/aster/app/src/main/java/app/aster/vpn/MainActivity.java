@@ -157,7 +157,7 @@ public final class MainActivity extends Activity {
 
     private Profile selected(){for(Profile p:profiles)if(p.id.equals(store.selected()))return p;return null;}
     private int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
-    private GradientDrawable shape(int color,int radius){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));return g;}
+    private GradientDrawable shape(int color,int radius){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(Ui.corner(this,radius));return g;}
     private GradientDrawable outlined(int fill,int radius,int stroke){GradientDrawable g=shape(fill,radius);g.setStroke(dp(1),stroke);return g;}
     private android.graphics.drawable.Drawable touchSurface(int fill,int radius,int stroke){return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf((LIME&0x00ffffff)|0x26000000),outlined(fill,radius,stroke),shape(Color.WHITE,radius));}
     private TextView text(String s,int size,int color){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);v.setFontFeatureSettings("kern");return v;}
@@ -346,7 +346,7 @@ public final class MainActivity extends Activity {
     }
     private GradientDrawable gradientSurface(int start,int end,int radius) {
         GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{start,end});
-        background.setCornerRadius(dp(radius));
+        background.setCornerRadius(Ui.corner(this,radius));
         return background;
     }
     private void connectionDock() {
@@ -355,11 +355,16 @@ public final class MainActivity extends Activity {
         LinearLayout dock = new LinearLayout(this);
         dock.setGravity(Gravity.CENTER_VERTICAL);
         dock.setPadding(dp(12),dp(10),dp(16),dp(10));
-        int ink = connected || busy ? TEXT : colors.light ? Color.WHITE : 0xff092820;
-        int start = connected || busy ? colors.selected : LIME;
-        int end = connected || busy ? CARD : Appearance.mix(LIME, colors.light ? Color.BLACK : Color.WHITE,.12f);
+        boolean idle = !connected && !busy;
+        String style = colors.buttonStyle;
+        boolean outline = idle && style.equals("outline");
+        int ink = !idle ? TEXT : outline ? LIME : colors.light ? Color.WHITE : 0xff092820;
+        int start = !idle ? colors.selected : outline ? Appearance.mix(CARD,LIME,.08f) : LIME;
+        int end = !idle ? CARD : outline ? CARD : style.equals("fill") ? LIME : Appearance.mix(LIME, colors.light ? Color.BLACK : Color.WHITE,.12f);
+        GradientDrawable surface = gradientSurface(start,end,27);
+        if (outline) surface.setStroke(dp(2),LIME);
         dock.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x24000000),gradientSurface(start,end,27),shape(Color.WHITE,27)));
+                android.content.res.ColorStateList.valueOf(outline ? (LIME&0x00ffffff)|0x26000000 : 0x24000000),surface,shape(Color.WHITE,27)));
         dock.setElevation(dp(3));
         dock.setContentDescription(busy?TunnelService.state:connectionAction(connected));
         dock.setEnabled(!busy);
@@ -552,9 +557,12 @@ public final class MainActivity extends Activity {
         @Override protected void onDraw(Canvas c){super.onDraw(c);float x=getWidth()/2f,y=getHeight()/2f,r=Math.min(getWidth(),getHeight())*.38f;
             float level=Math.max(0f,Math.min(1f,powerLevel<0?(TunnelService.running?1f:0f):powerLevel));
             if(powerGlow>0f&&powerGlow<1f){float wave=Motion.ENTER.getInterpolation(powerGlow);paint.setStyle(Paint.Style.FILL);paint.setColor(LIME);paint.setAlpha(Math.round(70*(1f-wave)));c.drawCircle(x,y,r+dp(10)*wave,paint);paint.setAlpha(255);}
+            // Idle look follows the chosen button style; the connected state is always a full accent disc.
+            String style=viewSettings==null?"gradient":viewSettings.connectionStyle;int idleFill=style.equals("fill")?LIME:style.equals("outline")?CARD:Appearance.mix(CARD,LIME,.13f),idleGlyph=style.equals("fill")?BG:LIME;
             paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(Appearance.mix(BORDER,LIME,.35f*level));c.drawCircle(x,y,r+dp(8),paint);
-            paint.setStyle(Paint.Style.FILL);paint.setColor(Appearance.mix(Appearance.mix(CARD,LIME,.13f),LIME,level));c.drawCircle(x,y,r,paint);
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeWidth(dp(5));paint.setColor(Appearance.mix(LIME,BG,level));
+            paint.setStyle(Paint.Style.FILL);paint.setColor(Appearance.mix(idleFill,LIME,level));c.drawCircle(x,y,r,paint);
+            if(style.equals("outline")&&level<1f){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(2));paint.setColor(LIME);paint.setAlpha(Math.round(255*(1f-level)));c.drawCircle(x,y,r-dp(1),paint);paint.setAlpha(255);}
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeWidth(dp(5));paint.setColor(Appearance.mix(idleGlyph,BG,level));
             c.drawArc(x-dp(23),y-dp(23),x+dp(23),y+dp(23),-45,270,false,paint);c.drawLine(x,y-dp(30),x,y-dp(3),paint);
             if(TunnelService.busy){
                 // Indeterminate ring: rotates steadily while its length breathes, like system progress indicators.

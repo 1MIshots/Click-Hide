@@ -17,7 +17,10 @@ final class Ui {
     static void feedback(View view){if(AppSettings.load(view.getContext()).haptics)view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK);}
 
     static int dp(Context c,float value){return Math.round(value*c.getResources().getDisplayMetrics().density);}
-    static GradientDrawable shape(Context c,int fill,int radius,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(c,radius));if(stroke!=0)d.setStroke(dp(c,1),stroke);return d;}
+    /** Corner style chosen in Appearance: 0.6 strict, 1 regular, 1.4 round. Pills stay pills because radii are clamped to half the height. */
+    static volatile float RADIUS=1f;
+    static float corner(Context c,float radius){return dp(c,radius*RADIUS);}
+    static GradientDrawable shape(Context c,int fill,int radius,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(corner(c,radius));if(stroke!=0)d.setStroke(dp(c,1),stroke);return d;}
     static TextView text(Context c,String value,int size,int color){TextView t=new TextView(c);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;}
     static TextView action(Context c,String label,Appearance a,Runnable action){TextView t=text(c,label,15,a.bg);t.setGravity(Gravity.CENTER);t.setTypeface(null,Typeface.BOLD);t.setPadding(dp(c,12),dp(c,14),dp(c,12),dp(c,14));t.setMinHeight(dp(c,50));t.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x22000000),shape(c,a.accent,24,0),null));t.setOnClickListener(v->{feedback(v);action.run();});return Motion.pressable(t);}
     static View tool(Context c,String glyph,String description,Appearance a,Runnable action){FrameLayout box=new FrameLayout(c);box.setContentDescription(description);box.setTooltipText(description);box.setFocusable(true);box.setClickable(true);GradientDrawable round=new GradientDrawable();round.setShape(GradientDrawable.OVAL);round.setColor(a.field);box.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf((a.accent&0xffffff)|0x22000000),round,null));ImageView icon=new ImageView(c);icon.setImageDrawable(new Glyph(glyph,a.text));FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(c,22),dp(c,22),Gravity.CENTER);box.addView(icon,p);box.setOnClickListener(v->{feedback(v);action.run();});box.setMinimumHeight(dp(c,44));box.setMinimumWidth(dp(c,44));return Motion.pressable(box,.92f);}
@@ -39,7 +42,7 @@ final class Ui {
 
     /** Filled rounded input: soft field colour, accent outline only while focused. */
     static void inputStyle(EditText edit,Appearance a){
-        Context c=edit.getContext();int radius=Math.round(12*a.radiusScale);StateListDrawable box=new StateListDrawable();box.setEnterFadeDuration(120);box.setExitFadeDuration(120);
+        Context c=edit.getContext();int radius=12;StateListDrawable box=new StateListDrawable();box.setEnterFadeDuration(120);box.setExitFadeDuration(120);
         GradientDrawable focused=shape(c,a.field,radius,0);focused.setStroke(Math.max(2,dp(c,1.5f)),a.accent);GradientDrawable rest=shape(c,a.field,radius,0);rest.setStroke(dp(c,1),a.border);
         box.addState(new int[]{android.R.attr.state_focused},focused);box.addState(new int[]{},rest);
         int top=edit.getPaddingTop(),bottom=edit.getPaddingBottom();edit.setBackground(box);edit.setPadding(dp(c,12),Math.max(top,dp(c,8)),dp(c,12),Math.max(bottom,dp(c,8)));edit.setHintTextColor((a.muted&0x00ffffff)|0xa0000000);STYLED.add(edit);
