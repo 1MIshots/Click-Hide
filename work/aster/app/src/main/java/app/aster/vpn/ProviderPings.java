@@ -16,7 +16,7 @@ final class ProviderPings {
     static void all(Context context){enqueue(context,"*");}
     static void subscription(Context context,String id){enqueue(context,id);}
     private static synchronized void enqueue(Context context,String subscription){
-        if(!PowerPolicy.allowAutomaticPing(context)||SettingsReset.inProgress||IdleShutdown.suspended(context)||!queued.add(subscription))return;long token=generation;Context app=context.getApplicationContext();
+        if(!StoreConsent.allowed(context)||!PowerPolicy.allowAutomaticPing(context)||SettingsReset.inProgress||IdleShutdown.suspended(context)||!queued.add(subscription))return;long token=generation;Context app=context.getApplicationContext();
         worker.execute(()->{try{if(stopped(app,token))return;AppSettings settings=AppSettings.load(app);List<Profile> http=new ArrayList<>(),tcp=new ArrayList<>();
             for(Profile p:new ProfileStore(app).load())if(subscription.equals("*")||p.subscriptionId.equals(subscription)){if(LatencyProbe.usesHttp(p,settings))http.add(p);else tcp.add(p);}
             synchronized(ProviderPings.class){if(!signature.equals(key(settings))){signature=key(settings);results.clear();}}

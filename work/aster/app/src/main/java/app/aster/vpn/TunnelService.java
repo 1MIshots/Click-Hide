@@ -107,6 +107,14 @@ public final class TunnelService extends VpnService implements PlatformInterface
             if (!managed) requestStop();
             return restartMode;
         }
+        if (!StoreConsent.allowed(this)) {
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        if (Distribution.PLAY && VpnService.prepare(this) != null) {
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         if(destroying)return START_NOT_STICKY;
         if (stopping.get()) return restartMode;
         IdleShutdown.resume(this);
@@ -165,7 +173,15 @@ public final class TunnelService extends VpnService implements PlatformInterface
             log("Маршрутизация: российские наборы "+(appliedConfig.getJSONObject("route").has("rule_set")?"применены, RU DNS напрямую":"не применены")+" · локальная сеть "+(activeSettings.bypassLan?"напрямую":"через VPN"));
             if (token != generation.get()) return;
             commandServer=new CommandServer(new CoreCommands(token),this); commandServer.start();
-            OverrideOptions overrides=new OverrideOptions();Set<String> excluded=new LinkedHashSet<>();excluded.add(getPackageName());excluded.addAll(RussianRules.bypassApps(this,activeSettings));if(activeSettings.appMode.equals("exclude"))excluded.addAll(activeSettings.packages);if(!activeSettings.appMode.equals("include"))overrides.setExcludePackage(strings(new ArrayList<>(excluded)));
+            OverrideOptions overrides=new OverrideOptions();
+            if(!activeSettings.appMode.equals("include")){
+                Set<String> excluded=new LinkedHashSet<>();
+                excluded.add(getPackageName());
+                if(activeSettings.appMode.equals("exclude"))excluded.addAll(activeSettings.packages);
+                if(!activeSettings.tunnelMode.equals("proxy")&&(Build.VERSION.SDK_INT<29||!isLockdownEnabled()))
+                    excluded.addAll(AppRouting.automaticDirect(this,activeSettings));
+                overrides.setExcludePackage(strings(new ArrayList<>(excluded)));
+            }
             commandServer.startOrReloadService(config,overrides);
             // The initial monitor callback can run before Android establishes the TUN.
             NetworkMonitor monitor = networkMonitor;
@@ -201,6 +217,7 @@ public final class TunnelService extends VpnService implements PlatformInterface
         signalState();
         scheduleMonitor();
         handler.post(lockCheck);
+        SubscriptionUpdater.requestSchedule(this);
     }
 
     private void handleFailure(int token, String message) {
@@ -345,10 +362,12 @@ public final class TunnelService extends VpnService implements PlatformInterface
         Intent open=new Intent(this,MainActivity.class);
         PendingIntent pi=PendingIntent.getActivity(this,0,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,TunnelService.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder builder=new Notification.Builder(this,"vpn").setSmallIcon(R.drawable.ic_aster).setContentTitle("ClickHide").setContentText(text).setContentIntent(pi).setOngoing(true);
+        Notification.Builder builder=new Notification.Builder(this,"vpn").setSmallIcon(R.drawable.ic_aster).setContentTitle(AppInfo.DISPLAY_NAME).setContentText(text).setContentIntent(pi).setOngoing(true);
         if (!systemManaged()) builder.addAction(new Notification.Action.Builder(null,"Отключить",stop).build());
         if(running&&connectedAt>0)builder.setWhen(System.currentTimeMillis()-(SystemClock.elapsedRealtime()-connectedAt)).setUsesChronometer(true);
-        if(Build.VERSION.SDK_INT>=34) startForeground(1,builder.build(),android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        if(Build.VERSION.SDK_INT>=34) startForeground(1,builder.build(),Distribution.PLAY
+                ? android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED
+                : android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(1,builder.build());
     }
     private static String rate(long value){return value>=1048576?String.format(Locale.getDefault(),"%.1f МБ/с",value/1048576.0):String.format(Locale.getDefault(),"%.0f КБ/с",value/1024.0);}
@@ -356,11 +375,18 @@ public final class TunnelService extends VpnService implements PlatformInterface
     @Override public void autoDetectInterfaceControl(int fd) throws Exception { if(!protect(fd)) throw new IOException("Не удалось защитить сетевой сокет"); }
     @Override public int openTun(TunOptions options) throws Exception {
         if(prepare(this)!=null) throw new IOException("Нет разрешения на VPN");
-        Builder builder=new Builder().setSession("ClickHide · "+activeProfile.name).setMtu(options.getMTU());
+        Builder builder=new Builder().setSession(AppInfo.DISPLAY_NAME+" · "+activeProfile.name).setMtu(options.getMTU());
         Set<String> directApps=new LinkedHashSet<>();StringIterator excludedPackages=options.getExcludePackage();if(excludedPackages!=null)while(excludedPackages.hasNext()){String excluded=excludedPackages.next();if(!excluded.equals(getPackageName()))directApps.add(excluded);}
         if(activeSettings.appMode.equals("include")){int added=0;for(String pkg:activeSettings.packages){if(pkg.equals(getPackageName())||directApps.contains(pkg))continue;try{builder.addAllowedApplication(pkg);added++;}catch(android.content.pm.PackageManager.NameNotFoundException removed){}}if(added==0)throw new IOException("Не осталось установленных приложений для выбранного VPN-списка");}
         else{builder.addDisallowedApplication(getPackageName());if(activeSettings.appMode.equals("exclude"))for(String pkg:activeSettings.packages)if(!pkg.equals(getPackageName()))try{builder.addDisallowedApplication(pkg);}catch(android.content.pm.PackageManager.NameNotFoundException removed){}}
-        if(!activeSettings.appMode.equals("include"))for(String pkg:directApps)try{builder.addDisallowedApplication(pkg);log("Приложение исключено из TUN");}catch(android.content.pm.PackageManager.NameNotFoundException removed){}
+        if(!activeSettings.appMode.equals("include")){
+            int directCount=0;
+            for(String pkg:directApps){
+                try{builder.addDisallowedApplication(pkg);directCount++;}
+                catch(android.content.pm.PackageManager.NameNotFoundException removed){}
+            }
+            if(directCount>0)log("Приложения напрямую · "+directCount);
+        }
         if(Build.VERSION.SDK_INT>=29) builder.setMetered(false);
         RoutePrefixIterator a4=options.getInet4Address(),a6=options.getInet6Address();
         while(a4.hasNext()){RoutePrefix p=a4.next();builder.addAddress(p.address(),p.prefix());}
@@ -405,6 +431,11 @@ public final class TunnelService extends VpnService implements PlatformInterface
     private final class NetworkMonitor extends ConnectivityManager.NetworkCallback {
         private final InterfaceUpdateListener listener;
         private String lastDescription = "";
+        private Network lastNetwork, boundNetwork;
+        private String lastInterface="";
+        private int lastIndex=-1;
+        private boolean lastMetered, reported;
+        private ParcelFileDescriptor boundTun;
 
         NetworkMonitor(InterfaceUpdateListener listener) { this.listener = listener; }
         @Override public void onAvailable(Network network) { refresh(null); }
@@ -412,7 +443,7 @@ public final class TunnelService extends VpnService implements PlatformInterface
         @Override public void onLinkPropertiesChanged(Network network, LinkProperties properties) { refresh(null); }
         @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities capabilities) { refresh(null); }
         boolean active() { return networkMonitor == this && !destroying; }
-        void refresh(Network lost) { updateNetwork(this, lost); }
+        synchronized void refresh(Network lost) { updateNetwork(this, lost); }
     }
     private void updateNetwork(NetworkMonitor monitor, Network lost) {
         if (!monitor.active()) return;
@@ -421,12 +452,16 @@ public final class TunnelService extends VpnService implements PlatformInterface
             Network chosen = null;
             NetworkCapabilities capabilities = null;
             java.net.NetworkInterface networkInterface = null;
+            int best=-1;
             for (Network network : connectivity.getAllNetworks()) {
                 if (network.equals(lost)) continue;
-                if (chosen != null && !network.equals(preferred)) continue;
                 NetworkCapabilities candidate = connectivity.getNetworkCapabilities(network);
                 if (candidate == null || !candidate.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                         || !candidate.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue;
+                int rank=(network.equals(preferred)?4:0)
+                        +(candidate.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?2:0)
+                        +(network.equals(monitor.lastNetwork)?1:0);
+                if(rank<=best)continue;
                 LinkProperties properties = connectivity.getLinkProperties(network);
                 if (properties == null || properties.getInterfaceName() == null) continue;
                 java.net.NetworkInterface device = java.net.NetworkInterface.getByName(properties.getInterfaceName());
@@ -434,25 +469,34 @@ public final class TunnelService extends VpnService implements PlatformInterface
                 chosen = network;
                 capabilities = candidate;
                 networkInterface = device;
-                if (network.equals(preferred)) break;
+                best=rank;
             }
             if (!monitor.active()) return;
-            if (chosen == null) {
-                setUnderlyingNetworks(new Network[0]);
-                monitor.lastDescription = "";
-                monitor.listener.updateDefaultInterface("", -1, false, false);
-                return;
+            String name=networkInterface==null?"":networkInterface.getName();
+            int index=networkInterface==null?-1:networkInterface.getIndex();
+            boolean metered=capabilities!=null&&!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+            if(!monitor.reported||!Objects.equals(chosen,monitor.lastNetwork)||!name.equals(monitor.lastInterface)
+                    ||index!=monitor.lastIndex||metered!=monitor.lastMetered){
+                monitor.listener.updateDefaultInterface(name,index,metered,false);
+                monitor.reported=true;
+                monitor.lastNetwork=chosen;
+                monitor.lastInterface=name;
+                monitor.lastIndex=index;
+                monitor.lastMetered=metered;
             }
-            monitor.listener.updateDefaultInterface(networkInterface.getName(), networkInterface.getIndex(),
-                    !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED), false);
             if (!monitor.active()) return;
-            String description = (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                    ? "Wi-Fi" : "мобильная/другая сеть") + " · " + networkInterface.getName();
+            ParcelFileDescriptor device=tun;
+            if(device!=null&&(monitor.boundTun!=device||!Objects.equals(chosen,monitor.boundNetwork))
+                    &&setUnderlyingNetworks(chosen==null?new Network[0]:new Network[]{chosen})){
+                monitor.boundTun=device;
+                monitor.boundNetwork=chosen;
+            }
+            String description=chosen==null?"":(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    ?"Wi-Fi":"мобильная/другая сеть")+" · "+name;
             if (!description.equals(monitor.lastDescription)) {
                 monitor.lastDescription = description;
-                log("Сеть: " + description);
+                if(!description.isEmpty())log("Сеть: " + description);
             }
-            setUnderlyingNetworks(new Network[]{chosen});
         } catch(Exception ignored) {}
     }
     @Override public void closeDefaultInterfaceMonitor(InterfaceUpdateListener l){stopNetworkMonitor();}

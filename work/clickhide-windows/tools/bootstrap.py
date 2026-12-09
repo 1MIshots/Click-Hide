@@ -3,7 +3,6 @@ from pathlib import Path
 import concurrent.futures,hashlib,json,shutil,urllib.request,zipfile
 root=Path(__file__).resolve().parents[1]
 cache=root/'tools/cache';cache.mkdir(exist_ok=True)
-(root/'vendor').mkdir(exist_ok=True)
 lock=json.loads((root/'tools/dependencies.lock.json').read_text())
 
 def receive(pair):

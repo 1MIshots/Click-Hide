@@ -7,10 +7,22 @@ namespace ClickHide;
 internal static class Shortcuts
 {
     private const string Marker="ClickHide Windows application";
-    internal static string StartPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"ClickHide.lnk");
-    internal static string DesktopPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"ClickHide.lnk");
-    public static void StartMenu()=>Write(StartPath,Product.Exe,Product.Base);
-    public static void Desktop(bool enabled){if(enabled)Write(DesktopPath,Product.Exe,Product.Base);else Remove(DesktopPath);}
+    internal static string StartPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"Click.lnk");
+    internal static string DesktopPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"Click.lnk");
+    internal static string LegacyStartPath=>Path.Combine(Path.GetDirectoryName(StartPath)!,"ClickHide.lnk");
+    internal static string LegacyDesktopPath=>Path.Combine(Path.GetDirectoryName(DesktopPath)!,"ClickHide.lnk");
+    public static void StartMenu()=>UpdateStart(Product.Exe);
+    public static void Desktop(bool enabled){if(enabled)UpdateDesktop(Product.Exe);else{Remove(DesktopPath);Remove(LegacyDesktopPath);}}
+    internal static void UpdateStart(string executable)
+    {
+        Write(StartPath,executable,Path.GetDirectoryName(executable)!);
+        Remove(LegacyStartPath);
+    }
+    internal static void UpdateDesktop(string executable)
+    {
+        Write(DesktopPath,executable,Path.GetDirectoryName(executable)!);
+        Remove(LegacyDesktopPath);
+    }
     internal static string ProtocolCommand(string executable)=>"\""+executable+"\" \"%1\"";
     internal static void RegisterProtocol(string executable,string registryPath=@"Software\Classes\clickhide")
     {

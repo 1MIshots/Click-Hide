@@ -88,6 +88,9 @@ internal static partial class Tests
             var prefs=JsonSerializer.Deserialize<Preferences>("{}")!;Check(prefs.RuDirect&&!prefs.Ipv6&&prefs.PingType=="GET","Old settings use intended defaults");
             Reject(()=>new Preferences{Accent="invalid"}.Validate(),"Invalid imported colors rejected");
             Check(NativeSession.Redact("https://provider.example/sub/secret "+Id+" test-secret",new Node{Config=new(){["password"]="test-secret"}})=="[URL скрыт] [ID] ***","Logs redact link tokens, UUIDs and passwords");
+            const string tcpClose="ERROR[0019] [1 2.31s] connection: connection download closed: close tcp 172.19.0.1:46020->192.0.2.1:443: endpoint not connected";
+            Check(NativeSession.IsTcpCloseNotice(tcpClose)&&NativeSession.IsTcpCloseNotice(tcpClose.Replace("download","upload")),"TCP close race is classified as diagnostic");
+            Check(!NativeSession.IsTcpCloseNotice(tcpClose.Replace("close tcp","dial tcp"))&&!NativeSession.IsTcpCloseNotice(tcpClose.Replace("endpoint not connected","connection reset by peer")),"Dial and reset errors remain visible");
             Reject(()=>Updates.Verify("{\"payload\":\"e30=\",\"signature\":\"AAAA\"}"),"Unsigned update feed rejected");
         }
         finally{Directory.Delete(folder,true);}
@@ -95,12 +98,15 @@ internal static partial class Tests
     static void Preview()
     {
         _=new Application();string folder=Path.Combine(Root,"preview-store");Directory.CreateDirectory(folder);Store store=new(folder);
-        store.State.Nodes.Clear();store.State.Subscriptions.Clear();Subscription sub=new(){Id="demo",Url="https://provider.example/sub/demo",Updated=DateTimeOffset.Now,Download=4237860123,Total=0,Announce="ЕСЛИ ПОДПИСКА НЕ РАБОТАЕТ — НАЖМИТЕ «⟳»\nПО КНОПКЕ \"i\" СЛЕВА ОТ ТРАФИКА, МОЖНО ПРОДЛИТЬ ПОДПИСКУ БЕЗ ВХОДА В ТЕЛЕГРАМ/САЙТ!\nНОЧЬЮ С 00:30–1:00 БУДУТ ТЕХНИЧЕСКИЕ РАБОТЫ ПО УЛУЧШЕНИЮ СЕРВИСА!!"};
+        store.State.Nodes.Clear();store.State.Subscriptions.Clear();Subscription sub=new(){Id="demo",Url="https://provider.example/sub/demo",WebUrl="https://www.click-hide.ru/auth/magic/synthetic-desktop-token-1?from=app",Updated=DateTimeOffset.Now,Download=4237860123,Total=0,Announce="ЕСЛИ ПОДПИСКА НЕ РАБОТАЕТ — НАЖМИТЕ «⟳»\nПО КНОПКЕ \"i\" СЛЕВА ОТ ТРАФИКА, МОЖНО ПРОДЛИТЬ ПОДПИСКУ БЕЗ ВХОДА В ТЕЛЕГРАМ/САЙТ!\nНОЧЬЮ С 00:30–1:00 БУДУТ ТЕХНИЧЕСКИЕ РАБОТЫ ПО УЛУЧШЕНИЮ СЕРВИСА!!"};
         sub.Account=JsonNode.Parse("""{"expiresAt":1835600000,"daysLeft":184,"deviceCount":2,"deviceLimit":4,"devices":[{"name":"Этот компьютер","model":"Windows PC","os":"Windows","current":true},{"name":"Мой телефон","model":"Android","os":"Android"}],"plans":[{"id":1,"days":30,"price":349,"currency":"RUB","deviceLimit":4}],"nativeReady":false}""")!.AsObject();
         store.State.Subscriptions.Add(sub);string[] names={"[WI-FI] 🇩🇪 Германия / Основной","[WI-FI] 🇩🇪 Германия / Альтернативный","[WI-FI] 🇩🇪 Германия / Экспресс","[WI-FI] 🇳🇱 Нидерланды / Основной","[WI-FI] 🇳🇱 Нидерланды / Альтернативный","[WI-FI] 🇳🇱 Нидерланды / Экспресс","[LTE] 🇷🇺 Россия 4G"};
         for(int i=0;i<names.Length;i++){Node n=i==2||i==5?Parser.Parse("hy2://fixture@"+(i<3?"de.example":"nl.example")+":443?sni=example.com")[0]:Sample();if(n.Kind=="xray"){if(i is 1 or 4 or 6){n.Config["streamSettings"]!["network"]="xhttp";n.Config["streamSettings"]!["xhttpSettings"]=new JsonObject{["path"]="/fixture"};}n.Config["settings"]!["vnext"]![0]!["address"]=i<3?"de.example":i<6?"nl.example":"ru.example";n.Host=i<3?"de.example":i<6?"nl.example":"ru.example";}n.Name=names[i];n.SubscriptionId=sub.Id;store.State.Nodes.Add(n);}store.State.Selected=store.State.Nodes[0].Id;
         MainWindow window=new(store,true){WindowStartupLocation=WindowStartupLocation.Manual,Left=-5000,Top=0,ShowActivated=false};window.Show();
         void Capture(string name){FrameworkElement visual=(FrameworkElement)window.Content;visual.Measure(new(984,631));visual.Arrange(new(new Point(),new Size(984,631)));visual.UpdateLayout();window.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);RenderTargetBitmap image=new(984,631,96,96,PixelFormats.Pbgra32);image.Render(visual);PngBitmapEncoder encoder=new();encoder.Frames.Add(BitmapFrame.Create(image));using FileStream output=File.Create(Path.Combine(Root,name+".png"));encoder.Save(output);Check(visual.ActualWidth>=960&&visual.ActualWidth<=1000,"UI layout "+name);}
+        var eligibility=typeof(MainWindow).GetMethod("CanRefreshAutomatically",BindingFlags.Instance|BindingFlags.NonPublic)!;
+        Check(!(bool)eligibility.Invoke(window,new object[]{sub})!&&(bool)eligibility.Invoke(window,new object[]{new Subscription{Id="fresh-fixture"}})!,
+            "Windows defers cached subscription refreshes until the tunnel is up and can still populate empty subscriptions");
         CatalogUi(window,store,Capture);Capture("home-dark");CompactLayout(window,sub.Announce);
         window.AcceptInput("clickhide://import?url="+Uri.EscapeDataString(sub.Url),true).GetAwaiter().GetResult();window.UpdateLayout();Check(store.State.Subscriptions.Count==1&&Visuals(window).OfType<TextBlock>().Any(t=>t.Text=="Эта подписка уже добавлена"),"Repeated browser import opens Home without another subscription or request");
         string unconfirmed = "https://unconfirmed.example/sub/fixture";
@@ -111,7 +117,7 @@ internal static partial class Tests
         window.AcceptInput("clickhide://import",true).GetAwaiter().GetResult();window.UpdateLayout();Check(Visuals(window).OfType<TextBlock>().Any(t=>t.Text.Contains("нет адреса подписки")),"Invalid external URL reports an error without escaping the UI event handler");
         int windows=Application.Current.Windows.Count;
         window.RecordPing(store.State.Nodes[0],123);
-        typeof(MainWindow).GetMethod("Navigate",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,new object[]{2});typeof(MainWindow).GetMethod("Navigate",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,new object[]{0});
+        typeof(MainWindow).GetMethod("Navigate",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,new object[]{1});typeof(MainWindow).GetMethod("Navigate",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,new object[]{0});
         var cached=(System.Collections.ObjectModel.ObservableCollection<NodeRow>)typeof(MainWindow).GetField("rows",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(window)!;
         Check(cached[0].Latency=="123 мс","Probe results survive navigation between sections");
         typeof(MainWindow).GetMethod("BackupDialog",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,null);Check(window.DetailCount==1&&Application.Current.Windows.Count==windows,"Backup opens as a detail page without creating another window");Capture("backup-page");
@@ -123,8 +129,15 @@ internal static partial class Tests
         var card=(System.Windows.Controls.Border)typeof(MainWindow).GetField("connectionCard",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(window)!;
         var flag=(System.Windows.Controls.Image)typeof(MainWindow).GetField("activeFlag",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(window)!;
         Check(timer.Foreground==card.BorderBrush&&flag.Source!=null,"Connected timer and card use the accent and display a drawn flag");Capture("home-connected");typeof(VpnController).GetProperty("Running")!.SetValue(controller,false);
-        typeof(MainWindow).GetField("page",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(window,1);typeof(MainWindow).GetMethod("RenderFrame",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,null);Capture("subscription");
-        typeof(MainWindow).GetField("page",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(window,2);typeof(MainWindow).GetMethod("RenderFrame",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,null);Capture("settings");
+        string?[] homeButtons=Visuals(window).OfType<Button>().Select(button=>System.Windows.Automation.AutomationProperties.GetName(button).Length>0?System.Windows.Automation.AutomationProperties.GetName(button):button.Content?.ToString()).ToArray();
+        Check(window.Title=="Click"&&new[]{"Бот","Поддержка","Сайт"}.All(homeButtons.Contains),"Click home shows all three service buttons");
+        Button site=Visuals(window).OfType<Button>().Single(button=>System.Windows.Automation.AutomationProperties.GetName(button)=="Сайт");
+        Check(site.MinHeight<=32&&site.BorderThickness.Left==1&&site.Background!=Brushes.Transparent,"Subscription website has a visible compact button surface");
+        Check(Parser.Web(sub.WebUrl)==sub.WebUrl&&sub.WebUrl.Contains("synthetic-desktop-token-1?from=app"),
+            "Personal website URL preserves magic token and query");
+
+        Check(homeButtons.Contains("⌂   Главная")&&homeButtons.Contains("⚙   Настройки")&&!homeButtons.Contains("▤   Подписка"),"Navigation keeps Home and Settings, and removes the Subscription tab");
+        typeof(MainWindow).GetMethod("Navigate",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,new object[]{1});Capture("settings");
         store.State.Preferences.Theme="light";typeof(MainWindow).GetField("page",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(window,0);typeof(MainWindow).GetMethod("RenderFrame",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,null);Capture("home-light");
         ParityUi(window,store,Capture);DualUi(window,Capture);window.Content=null;window.Close();Directory.Delete(folder,true);
     }
@@ -143,7 +156,23 @@ internal static partial class Tests
         Check(fake.Calls.All(c=>c.Ua==Product.Agent)&&sub.Nodes.Count==1,"Fixed Windows User-Agent and subscription download");
         using FakeHttp blocked=new((_,_)=>{var r=Response(HttpStatusCode.OK,"hy2://fixture@node.example:443");r.Headers.TryAddWithoutValidation("x-hwid-max-devices-reached","1");return r;});using Network limited=new(blocked);
         await RejectAsync(async()=>await limited.SubscriptionAsync("https://provider.example/sub/x"),"Device-limit response rejected explicitly");
-        using FakeHttp fallback=new((_,i)=>Response(HttpStatusCode.OK,i==1?"vless://"+Id+"@127.0.0.1:1?security=tls#unsupported":"{\"links\":[\"anytls://fixture@node.example:443\"]}"));using Network api=new(fallback);Check((await api.SubscriptionAsync("https://provider.example/sub/x")).Nodes.Count==1&&fallback.Calls[1].Url.Contains("/api/sub/"),"Unsupported-client notice retries the provider JSON API");
+        using FakeHttp fallback=new((_,i)=>Response(HttpStatusCode.OK,i==1?"vless://"+Id+"@127.0.0.1:1?security=tls#unsupported":"{\"links\":[\"anytls://fixture@node.example:443\"]}"));
+        using Network api=new(fallback);
+        Check((await api.SubscriptionAsync("https://provider.example/sub/x")).Nodes.Count==1&&fallback.Calls[1].Url.Contains("/api/sub/"),"Unsupported-client notice retries the provider JSON API");
+        using Network stalled=new(new StalledSubscription());
+        var watch=System.Diagnostics.Stopwatch.StartNew();
+        bool timedOut=false;
+        try{await stalled.SubscriptionAsync("https://provider.example/sub/slow",automatic:true);}
+        catch(OperationCanceledException){timedOut=true;}
+        Check(timedOut&&watch.Elapsed<TimeSpan.FromSeconds(10),"Unresponsive automatic refresh ends within its short budget");
+    }
+    sealed class StalledSubscription:HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan,token);
+            throw new InvalidOperationException("The fixture never sends a response");
+        }
     }
     static async Task MoreNetworkTests()
     {

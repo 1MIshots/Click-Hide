@@ -67,7 +67,9 @@ internal sealed class NativeSession:IAsyncDisposable
         output.Read=Drain(child.Output,line=>{
             string safe=Redact(line,profile);output.Add(safe);
             if(settings.LogLevel=="none")return;
-            bool error=Error.IsMatch(line),warn=Warn.IsMatch(line);if(exe=="sing-box.exe"&&!preparedProbe&&settings.SecureDirectDns&&!directDnsHintSent&&error&&DirectDnsFailure(line,profile.Host)){directDnsHintSent=true;log("Ошибка DNS: "+DirectDnsHint);}
+            bool error=Error.IsMatch(line),warn=Warn.IsMatch(line);
+            if(error&&exe=="sing-box.exe"&&IsTcpCloseNotice(line))error=false;
+            if(exe=="sing-box.exe"&&!preparedProbe&&settings.SecureDirectDns&&!directDnsHintSent&&error&&DirectDnsFailure(line,profile.Host)){directDnsHintSent=true;log("Ошибка DNS: "+DirectDnsHint);}
             if(error||warn||settings.LogLevel=="diagnostic")log((error?"Ошибка ядра ":warn?"Предупреждение ядра ":"Ядро ")+exe+": "+safe);
         });
         child.Process.EnableRaisingEvents=true;
@@ -75,6 +77,10 @@ internal sealed class NativeSession:IAsyncDisposable
         if(!child.Alive)_=ObserveExit(child,output);
         return child;
     }
+    private static readonly Regex TcpCloseNotice=new(
+        @"(?:^|\s)connection: connection (?:upload|download) closed: close tcp \S+->\S+: endpoint not connected\s*$",
+        RegexOptions.CultureInvariant);
+    internal static bool IsTcpCloseNotice(string line)=>TcpCloseNotice.IsMatch(line);
     private async Task ObserveExit(NativeChild child,StartupOutput output){await output.Read;if(!stopping)Fault.TrySetResult(Failure(child,output));}
     private static string Failure(NativeChild child,StartupOutput output)
     {

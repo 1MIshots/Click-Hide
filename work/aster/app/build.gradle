@@ -9,9 +9,20 @@ android {
         applicationId 'app.aster.vpn'
         minSdk 26
         targetSdk 35
-        versionCode 60
-        versionName '0.12.0'
+        versionCode 70
+        versionName '0.12.7'
         ndk { abiFilters 'arm64-v8a' }
+    }
+    flavorDimensions 'distribution'
+    productFlavors {
+        direct { dimension 'distribution' }
+        play {
+            dimension 'distribution'
+            applicationId 'ru.clickhide.click'
+            targetSdk 36
+            versionCode 71
+            ndk { abiFilters 'arm64-v8a', 'x86_64' }
+        }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     packaging { jniLibs { useLegacyPackaging = true } }
@@ -20,27 +31,31 @@ dependencies { implementation files('libs/libbox.aar'); implementation files('li
 
 def launcherSource = layout.projectDirectory.file('src/main/c/sidecar_launcher.c')
 def launcherLibraries = layout.buildDirectory.dir('generated/sidecar/jniLibs')
-def launcherOutput = launcherLibraries.map { it.file('arm64-v8a/libsidecar_launcher.so') }
+def launcherTargets = ['arm64-v8a': 'aarch64-linux-android26', 'x86_64': 'x86_64-linux-android26']
 def ndk = androidComponents.sdkComponents.ndkDirectory
-def compileSidecarLauncher = tasks.register('compileSidecarLauncher', Exec) {
-    inputs.file(launcherSource)
-    inputs.property('ndkVersion', android.ndkVersion)
-    outputs.file(launcherOutput)
-    doFirst {
-        def toolchains = ndk.get().dir('toolchains/llvm/prebuilt').asFile
-        def compiler = toolchains.listFiles().findResult { host ->
-            ['bin/clang.exe', 'bin/clang'].findResult { path ->
-                def candidate = new File(host, path)
-                candidate.isFile() ? candidate : null
+launcherTargets.each { abi, target ->
+    def launcherOutput = launcherLibraries.map { it.file("${abi}/libsidecar_launcher.so") }
+    def compileLauncher = tasks.register("compileSidecarLauncherFor${abi.replace('-', '_')}", Exec) {
+        inputs.file(launcherSource)
+        inputs.property('ndkVersion', android.ndkVersion)
+        inputs.property('target', target)
+        outputs.file(launcherOutput)
+        doFirst {
+            def toolchains = ndk.get().dir('toolchains/llvm/prebuilt').asFile
+            def compiler = toolchains.listFiles().findResult { host ->
+                ['bin/clang.exe', 'bin/clang'].findResult { path ->
+                    def candidate = new File(host, path)
+                    candidate.isFile() ? candidate : null
+                }
             }
+            if (compiler == null) throw new GradleException('Android NDK clang unavailable')
+            def output = launcherOutput.get().asFile
+            output.parentFile.mkdirs()
+            commandLine compiler, "--target=${target}", '-fPIE', '-pie',
+                    '-O2', '-Wall', '-Wextra', '-Werror', '-Wl,--strip-all',
+                    launcherSource.asFile, '-o', output
         }
-        if (compiler == null) throw new GradleException('Android NDK clang unavailable')
-        def output = launcherOutput.get().asFile
-        output.parentFile.mkdirs()
-        commandLine compiler, '--target=aarch64-linux-android26', '-fPIE', '-pie',
-                '-O2', '-Wall', '-Wextra', '-Werror', '-Wl,--strip-all',
-                launcherSource.asFile, '-o', output
     }
+    tasks.named('preBuild') { dependsOn compileLauncher }
 }
 android.sourceSets.main.jniLibs.srcDir(launcherLibraries)
-tasks.named('preBuild') { dependsOn compileSidecarLauncher }

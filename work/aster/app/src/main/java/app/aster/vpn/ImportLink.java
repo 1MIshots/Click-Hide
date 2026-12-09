@@ -41,7 +41,7 @@ final class ImportLink {
             if(field.startsWith("scheme=")){if(scheme!=null)return false;scheme=field.substring(7);}
             if(field.startsWith("package=")){if(packageName!=null)return false;packageName=field.substring(8);}
         }
-        return "clickhide".equals(scheme)&&"app.aster.vpn".equals(packageName);
+        return "clickhide".equals(scheme)&&("app.aster.vpn".equals(packageName)||"ru.clickhide.click".equals(packageName));
     }
     static String subscriptionUrl(String input)throws Exception{
         String value=input.trim();if(value.length()>8192||value.matches("(?s).*[\\p{Cntrl}].*"))throw new Exception("Некорректный адрес подписки");URL url=new URL(value);url.toURI();if(!url.getProtocol().equalsIgnoreCase("https")||url.getHost().isEmpty()||url.getUserInfo()!=null||url.getPort()==0||url.getPort()>65535)throw new Exception("Нужна HTTPS-ссылка подписки без логина и пароля");int fragment=value.indexOf('#');return fragment<0?value:value.substring(0,fragment);

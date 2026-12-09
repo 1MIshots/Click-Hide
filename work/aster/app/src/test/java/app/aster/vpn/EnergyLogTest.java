@@ -23,6 +23,14 @@ public final class EnergyLogTest extends Instrumentation {
         messages.clear();CoreLog diagnostic=new CoreLog(profile,true,messages::add);diagnostic.writeLogs(entries(4,"INFO accepted local request",1));check(messages.size()==1&&messages.get(0).startsWith("Ядро:")&&!messages.get(0).startsWith("Предупреждение"),"Diagnostic informational messages are not presented as warnings");
         messages.clear();LogEntry tailError=new LogEntry();tailError.setLevel(2);tailError.setMessage("ERROR late failure");LogIterator trace=entries(6,"TRACE busy packet batch",150);normal.writeLogs(new LogIterator(){boolean tail=true;public int len(){return trace.len()+(tail?1:0);}public boolean hasNext(){return trace.hasNext()||tail;}public LogEntry next(){if(trace.hasNext())return trace.next();tail=false;return tailError;}});check(messages.size()==1&&messages.get(0).contains("late failure"),"An error after a large trace batch is retained instead of losing the batch tail");
         String access="2026/10/29 09:17:44 from tcp:127.0.0.1:42800 accepted tcp:192.0.2.1:443 [proxy]";check(CoreLog.nativeLine(profile,access,false)==null&&CoreLog.nativeLine(profile,access,true).startsWith("Ядро VLESS"),"Xray access output is diagnostic-only and has a neutral label");
+        String close="ERROR[0019] [2602957610 2.31s] connection: connection download closed: close tcp 172.19.0.1:46020->192.0.2.1:443: endpoint not connected";
+        messages.clear();
+        normal.writeLogs(entries(2,close,1));
+        check(messages.isEmpty(),"A routine TCP close does not fill the normal tunnel journal");
+        diagnostic.writeLogs(entries(2,close,1));
+        check(messages.size()==1&&messages.get(0).startsWith("Ядро:"),"Diagnostic mode retains the TCP close with a neutral label");
+        check(CoreLog.isTcpCloseNotice(close)&&CoreLog.isTcpCloseNotice(close.replace("download","upload")),"Acknowledges endpoint-not-connected only when closing a TCP stream");
+        check(!CoreLog.isTcpCloseNotice(close.replace("close tcp","dial tcp"))&&!CoreLog.isTcpCloseNotice(close.replace("endpoint not connected","connection reset by peer")),"TCP dial and reset errors remain visible");
         check(CoreLog.nativeLine(profile,access.replace("192.0.2.1","error.example"),false)==null,"A destination named error.example is not mistaken for an error severity");
         check(CoreLog.nativeLine(profile,"2026/10/29 [Error] proxy: failed",false).startsWith("Ошибка")&&CoreLog.nativeLine(profile,"2026/10/29 [Warning] deprecated",false).startsWith("Предупреждение"),"Xray stderr severity survives normal filtering");
         check(CoreLog.nativeLine(profile,"{\"level\":\"ERROR\",\"message\":\"failed\"}",false).startsWith("Ошибка"),"Structured Mieru errors remain visible");

@@ -12,7 +12,7 @@ internal static class ServerCatalog
         string[] terms=(query??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
         Dictionary<string,string> owners=state.Subscriptions.GroupBy(s=>s.Id).ToDictionary(g=>g.Key,g=>SubscriptionLabels.Title(g.First())+" "+SubscriptionLabels.Account(g.First()),StringComparer.Ordinal);
         bool filtered=state.HomeSubscription.Length>0&&state.Subscriptions.Any(s=>s.Id==state.HomeSubscription);
-        IEnumerable<Node> values=state.Nodes.Where(n=>(!filtered||n.SubscriptionId==state.HomeSubscription)&&(!state.FavoritesOnly||n.Favorite));
+        IEnumerable<Node> values=state.Nodes.Where(n=>(!filtered||n.SubscriptionId==state.HomeSubscription));
         values=values.Where(n=>{string text=n.Name+" "+n.Kind+" "+n.Description+" "+owners.GetValueOrDefault(n.SubscriptionId,"");return terms.All(t=>text.Contains(t,StringComparison.OrdinalIgnoreCase));});
         return (state.CatalogSort switch
         {

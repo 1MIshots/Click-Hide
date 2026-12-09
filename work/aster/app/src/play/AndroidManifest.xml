@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <queries tools:node="replace">
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <package android:name="ru.oneme.app" />
+        <package android:name="ru.gosuslugi.gosuslugi" />
+        <package android:name="ru.yandex.music" />
+        <package android:name="com.yandex.browser" />
+        <package android:name="com.vkontakte.android" />
+        <package android:name="ru.ozon.app.android" />
+        <package android:name="com.wildberries.ru" />
+        <package android:name="com.avito.android" />
+        <package android:name="com.gnivts.selfemployed" />
+        <package android:name="ru.yandex.yandexmaps" />
+        <package android:name="ru.dublgis.dgismobile" />
+        <package android:name="ru.yandex.taxi" />
+        <package android:name="ru.vk.store" />
+        <package android:name="ru.beru.android" />
+        <package android:name="ru.foodfox.client" />
+        <package android:name="ru.sbcs.store" />
+        <package android:name="ru.pyaterochka.app.browser" />
+        <package android:name="ru.tander.magnit" />
+        <package android:name="com.icemobile.lenta.prod" />
+        <package android:name="com.apegroup.mcdonaldsrussia" />
+        <package android:name="com.vk.vkvideo" />
+        <package android:name="com.uma.musicvk" />
+        <package android:name="ru.rutube.app" />
+        <package android:name="ru.ok.android" />
+        <package android:name="ru.zen.android" />
+        <package android:name="ru.kinopoisk" />
+        <package android:name="ru.ivi.client" />
+        <package android:name="ru.more.play" />
+        <package android:name="com.sdkit.search.app" />
+        <package android:name="ru.mts.mymts" />
+        <package android:name="ru.megafon.mlk" />
+        <package android:name="ru.beeline.services" />
+        <package android:name="ru.tele2.mytele2" />
+        <package android:name="com.dartit.RTcabinet" />
+        <package android:name="ru.yota.android" />
+        <package android:name="ru.filit.motiv.app" />
+        <package android:name="ru.sber.telecom" />
+        <package android:name="ru.megamarket.marketplace" />
+        <package android:name="ru.goods.marketplace" />
+        <package android:name="com.logistic.sdek" />
+        <package android:name="ru.vkusvill" />
+        <package android:name="ru.myauchan.droid" />
+        <package android:name="ru.perekrestok.app" />
+        <package android:name="ru.burgerking" />
+        <package android:name="ru.dodopizza.app" />
+        <package android:name="ru.gosuslugi.goskey" />
+    </queries>
+    <application android:allowBackup="false" tools:replace="android:allowBackup"
+        tools:remove="android:backupAgent,android:backupInForeground,android:fullBackupOnly,android:fullBackupContent,android:dataExtractionRules">
+        <provider android:name=".UpdateFileProvider" tools:node="remove" />
+        <service android:name=".UpdateJob" tools:node="remove" />
+        <service android:name=".TunnelService" android:foregroundServiceType="systemExempted"
+            tools:replace="android:foregroundServiceType">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" tools:node="remove" />
+        </service>
+        <provider android:name=".SubscriptionShareProvider"
+            android:authorities="${applicationId}.share" tools:replace="android:authorities" />
+    </application>
+</manifest>

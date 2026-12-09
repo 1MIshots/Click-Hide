@@ -17,7 +17,7 @@ public final class Profile {
         public SubscriptionDataException(String message){super(message);}
     }
     public String id, name, protocol, host, source = "", sourceUserAgent = "", subscriptionId="";
-    public boolean userRenamed=false,favorite=false;
+    public boolean userRenamed=false;
     public JSONObject config;
     public Profile(String name, String protocol, String host, JSONObject config) {
         this.id = UUID.randomUUID().toString(); this.name = name; this.protocol = protocol;
@@ -25,11 +25,11 @@ public final class Profile {
     }
     public JSONObject json() throws JSONException {
         return new JSONObject().put("id", id).put("name", name).put("protocol", protocol)
-            .put("host", host).put("source", source).put("sourceUserAgent",sourceUserAgent).put("subscriptionId",subscriptionId).put("userRenamed",userRenamed).put("favorite",favorite).put("config", config);
+            .put("host", host).put("source", source).put("sourceUserAgent",sourceUserAgent).put("subscriptionId",subscriptionId).put("userRenamed",userRenamed).put("config", config);
     }
     public static Profile read(JSONObject o) throws JSONException {
         Profile p = new Profile(o.getString("name"), o.getString("protocol"), o.getString("host"), o.getJSONObject("config"));
-        p.id = o.getString("id"); p.source = o.optString("source"); p.sourceUserAgent=o.optString("sourceUserAgent");p.subscriptionId=o.optString("subscriptionId");p.userRenamed=o.optBoolean("userRenamed");p.favorite=o.optBoolean("favorite",false);return p;
+        p.id = o.getString("id"); p.source = o.optString("source"); p.sourceUserAgent=o.optString("sourceUserAgent");p.subscriptionId=o.optString("subscriptionId");p.userRenamed=o.optBoolean("userRenamed");return p;
     }
     public static List<Profile> parse(String raw) throws Exception {
         String s = decode(raw);if(s.startsWith("{")||s.startsWith("["))JsonLimits.check(s,4*1024*1024);

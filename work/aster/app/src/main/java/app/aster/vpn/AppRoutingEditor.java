@@ -42,7 +42,7 @@ final class AppRoutingEditor extends LinearLayout {
     private final TextView optionsButton;
     private final Spinner filter;
     private final CheckBox assignedFirst;
-    private final LinearLayout apps;private final TextView count,directTab,vpnTab;private final Switch enabled,hide;private final Spinner defaults;
+    private final LinearLayout apps;private final TextView count,directTab,vpnTab;private final Switch enabled,hide,automatic;private final Spinner defaults;
     private String tab="direct";
     private String[] searchTerms = new String[0];
     private int limit=40;
@@ -51,6 +51,7 @@ final class AppRoutingEditor extends LinearLayout {
     AppRoutingEditor(Activity activity,AppSettings settings){
         super(activity);this.activity=activity;this.settings=settings;colors=new Appearance(activity,settings);direct.addAll(settings.directPackages);vpn.addAll(settings.vpnPackages);setOrientation(VERTICAL);setId(0x07001120);
         enabled=new Switch(activity);enabled.setText("Правила по приложениям");enabled.setTextColor(colors.text);enabled.setChecked(!settings.appMode.equals("off"));enabled.setMinHeight(dp(54));addView(enabled);
+        automatic=new Switch(activity);automatic.setText("Знакомые приложения напрямую");automatic.setTextColor(colors.text);automatic.setChecked(settings.automaticDirectApps);automatic.setMinHeight(dp(54));addView(automatic);
         EditText search=new EditText(activity);search.setId(0x07001116);search.setSingleLine(true);search.setTextSize(15);search.setTextColor(colors.text);search.setHintTextColor(colors.muted);search.setHint("Поиск приложений…");addView(search,new LayoutParams(-1,dp(54)));
         filter = new ChoiceSpinner(activity,"Фильтр маршрутов приложений");
         filter.setId(0x07001121);
@@ -89,6 +90,7 @@ final class AppRoutingEditor extends LinearLayout {
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
         assignedFirst.setOnCheckedChangeListener((button, checked) -> render());
+        automatic.setOnCheckedChangeListener((button, checked) -> render());
         hide.setOnCheckedChangeListener((b,on)->render());render();
         worker.execute(()->{List<ApplicationInfo> list=new ArrayList<>();for(ApplicationInfo info:activity.getPackageManager().getInstalledApplications(0)){if(!info.packageName.equals(activity.getPackageName()))list.add(info);}Map<String,String> names=new HashMap<>();for(ApplicationInfo info:list){if(Thread.currentThread().isInterrupted())return;names.put(info.packageName,info.loadLabel(activity.getPackageManager()).toString());}list.sort((a,b)->names.get(a.packageName).compareToIgnoreCase(names.get(b.packageName)));activity.runOnUiThread(()->{if(alive&&!activity.isDestroyed()){entries.addAll(list);labels.putAll(names);inventoryReady=true;render();}});});
     }
@@ -104,14 +106,17 @@ final class AppRoutingEditor extends LinearLayout {
     private Set<String> active(){return tab.equals("direct")?direct:vpn;}
     private void assign(String name,boolean checked){if(checked){active().add(name);(tab.equals("direct")?vpn:direct).remove(name);}else active().remove(name);render();}
     private void render(){
-        if(apps==null)return;apps.removeAllViews();count.setText("Напрямую: "+direct.size()+" · Через VPN: "+vpn.size());
+        if(apps==null)return;
+        Set<String> auto=automatic.isChecked()?AppRouting.automaticDirect(entries,vpn):Collections.emptySet();
+        Set<String> effectiveDirect=new HashSet<>(direct);effectiveDirect.addAll(auto);
+        apps.removeAllViews();count.setText("Напрямую: "+effectiveDirect.size()+" · Через VPN: "+vpn.size());
         for(TextView b:new TextView[]{directTab,vpnTab}){boolean selected=(b==directTab)==tab.equals("direct");b.setSelected(selected);b.setTextColor(b==directTab?directColor:vpnColor);b.setBackground(Ui.shape(activity,selected?colors.selected:colors.card,12,selected?(b==directTab?directColor:vpnColor):colors.border));}
         Filter selection = (Filter) filter.getSelectedItem();
         if (selection == null) selection = Filter.ALL;
         List<ApplicationInfo> matches = new ArrayList<>();
         for (ApplicationInfo app : entries) {
             String name = app.packageName;
-            boolean d = direct.contains(name), v = vpn.contains(name);
+            boolean d = effectiveDirect.contains(name), v = vpn.contains(name);
             boolean system = (app.flags & (ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
             if (hide.isChecked() && system && !d && !v) continue;
             if (!selection.matches(d, v)) continue;
@@ -119,7 +124,7 @@ final class AppRoutingEditor extends LinearLayout {
             matches.add(app);
         }
         if (assignedFirst.isChecked()) {
-            matches.sort(Comparator.comparingInt(app -> direct.contains(app.packageName)
+            matches.sort(Comparator.comparingInt(app -> effectiveDirect.contains(app.packageName)
                     || vpn.contains(app.packageName) ? 0 : 1));
         }
         count.append("\nНайдено приложений: " + matches.size());
@@ -130,9 +135,9 @@ final class AppRoutingEditor extends LinearLayout {
         for (int i = 0; i < Math.min(matches.size(), limit); i++) {
             String name = matches.get(i).packageName;
             String label = labels.getOrDefault(name, name);
-            boolean d=direct.contains(name),v=vpn.contains(name);int ink=d?directColor:v?vpnColor:colors.muted;
+            boolean d=effectiveDirect.contains(name),v=vpn.contains(name);int ink=d?directColor:v?vpnColor:colors.muted;
             LinearLayout row=new LinearLayout(activity);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(12),dp(12),dp(8),dp(12));row.setBackground(Ui.shape(activity,colors.card,14,d||v?ink:colors.border));
-            LinearLayout text=new LinearLayout(activity);text.setOrientation(VERTICAL);TextView title=Ui.text(activity,label,15,colors.text);title.setTypeface(null,Typeface.BOLD);text.addView(title);text.addView(Ui.text(activity,name,10,colors.muted));TextView badge=Ui.text(activity,d?"↗ Напрямую":v?"● Через VPN":"По умолчанию",13,ink);badge.setContentDescription("Маршрут "+name+": "+(d?"Напрямую":v?"Через VPN":"По умолчанию"));text.addView(badge);row.addView(text,new LayoutParams(0,-2,1));TextView change=button("Изменить",()->new AppDialog(activity).setTitle("Маршрут: "+label).setSingleChoiceItems(new String[]{"По умолчанию","↗ Напрямую","● Через VPN"},d?1:v?2:0,(dialog,which)->{direct.remove(name);vpn.remove(name);if(which==1)direct.add(name);if(which==2)vpn.add(name);dialog.dismiss();render();}).setNegativeButton("Отмена",null).show());row.addView(change);row.setOnClickListener(w->change.performClick());LayoutParams bounds=new LayoutParams(-1,-2);bounds.setMargins(0,dp(8),0,0);apps.addView(row,bounds);
+            LinearLayout text=new LinearLayout(activity);text.setOrientation(VERTICAL);TextView title=Ui.text(activity,label,15,colors.text);title.setTypeface(null,Typeface.BOLD);text.addView(title);text.addView(Ui.text(activity,name,10,colors.muted));TextView badge=Ui.text(activity,d?"↗ Напрямую":v?"● Через VPN":"По умолчанию",13,ink);badge.setContentDescription("Маршрут "+name+": "+(d?"Напрямую":v?"Через VPN":"По умолчанию"));text.addView(badge);row.addView(text,new LayoutParams(0,-2,1));TextView change=button("Изменить",()->new AppDialog(activity).setTitle("Маршрут: "+label).setSingleChoiceItems(new String[]{"По умолчанию","↗ Напрямую","● Через VPN"},direct.contains(name)?1:v?2:0,(dialog,which)->{direct.remove(name);vpn.remove(name);if(which==1)direct.add(name);if(which==2)vpn.add(name);dialog.dismiss();render();}).setNegativeButton("Отмена",null).show());row.addView(change);row.setOnClickListener(w->change.performClick());LayoutParams bounds=new LayoutParams(-1,-2);bounds.setMargins(0,dp(8),0,0);apps.addView(row,bounds);
         }if(matches.size()>limit)apps.addView(button("Показать ещё",()->{limit+=40;render();}));
     }
     private boolean matchesSearch(String packageName, String label) {
@@ -145,8 +150,8 @@ final class AppRoutingEditor extends LinearLayout {
     private void exportLists(){try{JSONObject data=new JSONObject().put("format","clickhide-app-rules").put("version",1).put("default",defaults.getSelectedItemPosition()==1?"direct":"vpn").put("direct",new JSONArray(direct)).put("vpn",new JSONArray(vpn));((ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Правила приложений ClickHide",data.toString(2)));Toast.makeText(activity,"Оба списка скопированы с указанием маршрутов",0).show();}catch(Exception ignored){}}
     private void importLists(){EditText input=new EditText(activity);input.setMinLines(4);input.setMaxLines(8);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(512*1024)});AlertDialog dialog=new AppDialog(activity).setTitle("Импорт правил").setMessage("JSON восстанавливает оба списка. Обычный список пакетов заменяет только редактируемый список.").setView(input).setNeutralButton("Вставить",null).setNegativeButton("Отмена",null).setPositiveButton("Импортировать",null).create();dialog.setOnShowListener(x->{dialog.getButton(-3).setOnClickListener(b->{ClipboardManager c=(ClipboardManager)activity.getSystemService(Context.CLIPBOARD_SERVICE);if(c.hasPrimaryClip())input.setText(c.getPrimaryClip().getItemAt(0).coerceToText(activity));});dialog.getButton(-1).setOnClickListener(b->{try{String value=input.getText().toString().trim();if(value.startsWith("{")){JSONObject json=new JSONObject(value);if(!json.optString("format").equals("clickhide-app-rules"))throw new Exception("Нужен формат правил ClickHide");Set<String> a=AppRouting.parse(String.join("\n",array(json.getJSONArray("direct")))),z=AppRouting.parse(String.join("\n",array(json.getJSONArray("vpn"))));Set<String> common=new HashSet<>(a);common.retainAll(z);if(!common.isEmpty())throw new Exception("Одно приложение указано в обоих списках");direct.clear();direct.addAll(a);vpn.clear();vpn.addAll(z);defaults.setSelection(json.optString("default").equals("direct")?1:0);}else{Set<String> parsed=AppRouting.parse(value);active().clear();active().addAll(parsed);(tab.equals("direct")?vpn:direct).removeAll(parsed);}direct.remove(activity.getPackageName());vpn.remove(activity.getPackageName());render();dialog.dismiss();}catch(Exception error){input.setError(error.getMessage());}});});dialog.show();}
     private List<String> array(JSONArray a)throws Exception{List<String> result=new ArrayList<>();for(int i=0;i<a.length();i++)result.add(a.getString(i));return result;}
-    void apply()throws Exception{settings.directPackages=new LinkedHashSet<>(direct);settings.vpnPackages=new LinkedHashSet<>(vpn);settings.defaultAppRoute=defaults.getSelectedItemPosition()==1?"direct":"vpn";settings.appMode=enabled.isChecked()?(settings.defaultAppRoute.equals("direct")?"include":"exclude"):"off";settings.appProxyMode=settings.appMode.equals("off")?"exclude":settings.appMode;settings.packages.clear();settings.hideSystemApps=hide.isChecked();AppRouting.prepare(settings);AppRouting.validateInstalled(activity,settings);if(settings.appMode.equals("include")&&settings.packages.isEmpty())throw new Exception("Для остальных выбран прямой маршрут. Добавьте хотя бы одно приложение в «Через VPN».");}
-    @Override protected Parcelable onSaveInstanceState(){Bundle out=new Bundle();out.putParcelable("parent",super.onSaveInstanceState());out.putStringArrayList("direct",new ArrayList<>(direct));out.putStringArrayList("vpn",new ArrayList<>(vpn));out.putString("tab",tab);out.putBoolean("options",routingOptions.getVisibility()==VISIBLE);out.putBoolean("enabled",enabled.isChecked());out.putInt("default",defaults.getSelectedItemPosition());return out;}
-    @Override protected void onRestoreInstanceState(Parcelable saved){if(!(saved instanceof Bundle)){super.onRestoreInstanceState(saved);return;}Bundle b=(Bundle)saved;super.onRestoreInstanceState(b.getParcelable("parent"));direct.clear();direct.addAll(b.getStringArrayList("direct"));vpn.clear();vpn.addAll(b.getStringArrayList("vpn"));tab=b.getString("tab","direct");showOptions(b.getBoolean("options"));enabled.setChecked(b.getBoolean("enabled"));defaults.setSelection(b.getInt("default"));render();}
+    void apply()throws Exception{settings.automaticDirectApps=automatic.isChecked();settings.directPackages=new LinkedHashSet<>(direct);settings.vpnPackages=new LinkedHashSet<>(vpn);settings.defaultAppRoute=defaults.getSelectedItemPosition()==1?"direct":"vpn";settings.appMode=enabled.isChecked()?(settings.defaultAppRoute.equals("direct")?"include":"exclude"):"off";settings.appProxyMode=settings.appMode.equals("off")?"exclude":settings.appMode;settings.packages.clear();settings.hideSystemApps=hide.isChecked();AppRouting.prepare(settings);AppRouting.validateInstalled(activity,settings);if(settings.appMode.equals("include")&&settings.packages.isEmpty())throw new Exception("Для остальных выбран прямой маршрут. Добавьте хотя бы одно приложение в «Через VPN».");}
+    @Override protected Parcelable onSaveInstanceState(){Bundle out=new Bundle();out.putParcelable("parent",super.onSaveInstanceState());out.putStringArrayList("direct",new ArrayList<>(direct));out.putStringArrayList("vpn",new ArrayList<>(vpn));out.putString("tab",tab);out.putBoolean("options",routingOptions.getVisibility()==VISIBLE);out.putBoolean("enabled",enabled.isChecked());out.putBoolean("automatic",automatic.isChecked());out.putInt("default",defaults.getSelectedItemPosition());return out;}
+    @Override protected void onRestoreInstanceState(Parcelable saved){if(!(saved instanceof Bundle)){super.onRestoreInstanceState(saved);return;}Bundle b=(Bundle)saved;super.onRestoreInstanceState(b.getParcelable("parent"));direct.clear();direct.addAll(b.getStringArrayList("direct"));vpn.clear();vpn.addAll(b.getStringArrayList("vpn"));tab=b.getString("tab","direct");showOptions(b.getBoolean("options"));enabled.setChecked(b.getBoolean("enabled"));automatic.setChecked(b.getBoolean("automatic",settings.automaticDirectApps));defaults.setSelection(b.getInt("default"));render();}
     @Override protected void onDetachedFromWindow(){alive=false;worker.shutdownNow();super.onDetachedFromWindow();}
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Publish verified releases to RU static storage or the unchanged legacy Caddy storage."""
-import argparse,base64,datetime,hashlib,json,os,re,shutil,subprocess,tempfile,urllib.request
+import argparse,base64,datetime,hashlib,json,os,re,shutil,stat,subprocess,tempfile,urllib.request
 from pathlib import Path
 from transfer import fetch,digest
 HERE=Path(__file__).resolve().parent
@@ -69,7 +69,88 @@ def atomic_copy(src,dst):
  dst.parent.mkdir(parents=True,exist_ok=True);temp=dst.with_name(dst.name+'.'+os.urandom(8).hex()+'.tmp')
  try:shutil.copyfile(src,temp);os.chmod(temp,0o644);os.replace(temp,dst)
  finally:temp.unlink(missing_ok=True)
-def publish(legacy=False,fetch_missing=False,dry=False,platform_selection='all'):
+
+def atomic_link(source, target):
+ target.parent.mkdir(parents=True, exist_ok=True)
+ temporary = target.with_name(target.name + '.' + os.urandom(8).hex() + '.tmp')
+ try:
+  os.link(source, temporary)
+  os.replace(temporary, target)
+ finally:
+  temporary.unlink(missing_ok=True)
+
+def verified_payload(root, relative, size, sha):
+ path = root / relative
+ try:
+  info = path.lstat()
+ except FileNotFoundError:
+  return None
+ if path.resolve() != path or not stat.S_ISREG(info.st_mode) or info.st_size != size:
+  return None
+ return path if digest(path).lower() == sha.lower() else None
+
+def publish_ru(files, feeds, recover_from):
+ import fcntl
+
+ releases = (ROOT / 'releases').resolve(strict=True)
+ current = ROOT / 'current'
+ with (ROOT / '.publish.lock').open('a') as lock:
+  fcntl.flock(lock, fcntl.LOCK_EX)
+  old = current.resolve(strict=True)
+  if not current.is_symlink() or old.parent != releases or not old.is_dir():
+   raise RuntimeError('Install the RU server first')
+  for _, path, platform, code, sha in feeds:
+   existing = old / path
+   newer(existing.read_bytes() if existing.exists() else None, platform, code, sha)
+
+  # The plan lists each versioned payload before its stable download alias.
+  recovered = {}
+  if recover_from:
+   if not re.fullmatch(r'release-\d{8}-\d{6}-[0-9a-f]{8}', recover_from):
+    raise RuntimeError('Expected the failed release directory name after --recover-from')
+   recovery = releases / recover_from
+   if recovery == old or recovery.is_symlink() or not recovery.is_dir():
+    raise RuntimeError('Recovery requires an existing inactive staging directory')
+   for source, relative, sha in files:
+    if source in recovered:
+     continue
+    payload = verified_payload(recovery, relative, source.stat().st_size, sha)
+    if payload is None:
+     raise RuntimeError('Missing or incomplete payload in recovery directory: ' + relative)
+    recovered[source] = payload
+
+  name = 'release-' + datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d-%H%M%S')
+  stage = releases / (name + '-' + os.urandom(4).hex())
+  link = ROOT / ('current-' + os.urandom(4).hex())
+  stage.mkdir()
+  try:
+   shutil.copytree(old, stage, copy_function=os.link, dirs_exist_ok=True)
+   staged = {}
+   for source, relative, sha in files:
+    target = stage / relative
+    if source in staged:
+     atomic_link(staged[source], target)
+    elif verified_payload(stage, relative, source.stat().st_size, sha) is None:
+     if recover_from:
+      atomic_link(recovered[source], target)
+     else:
+      atomic_copy(source, target)
+    staged.setdefault(source, target)
+   for source, relative, *_ in feeds:
+    atomic_copy(source, stage / relative)
+   if current.resolve(strict=True) != old:
+    raise RuntimeError('The current release changed during staging')
+   link.symlink_to(stage)
+   os.replace(link, current)
+  finally:
+   link.unlink(missing_ok=True)
+   if current.resolve() != stage:
+    shutil.rmtree(stage, ignore_errors=True)
+  print('RU release committed atomically; nginx reload was not needed. Previous release:', old)
+
+def publish(legacy=False,fetch_missing=False,dry=False,platform_selection='all',recover_from=None):
+ if recover_from and (legacy or dry or fetch_missing):
+  raise RuntimeError('--recover-from requires an actual RU publish with the local bundle')
  files,feeds=preflight(legacy,fetch_missing,platform_selection)
  if dry:print('PASS files, ECDSA, hashes, versions and origins; no server changes');return
  if os.geteuid()!=0:raise RuntimeError('Run as root')
@@ -92,16 +173,7 @@ def publish(legacy=False,fetch_missing=False,dry=False,platform_selection='all')
   for src,path,*_ in feeds:upload(src,path)
   print('Legacy feeds updated; Caddy configuration and other services were not changed.')
  else:
-  current=ROOT/'current'
-  if not current.is_symlink() or not current.resolve().is_relative_to(ROOT/'releases'):raise RuntimeError('Install the RU server first')
-  old=current.resolve()
-  for src,path,platform,code,sha in feeds:newer((old/path).read_bytes() if (old/path).exists() else None,platform,code,sha)
-  stage=ROOT/'releases'/('release-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d-%H%M%S')+'-'+os.urandom(4).hex())
-  shutil.copytree(old,stage,copy_function=os.link)
-  for src,path,_ in files:atomic_copy(src,stage/path)
-  for src,path,*_ in feeds:atomic_copy(src,stage/path)
-  link=ROOT/('current-'+os.urandom(4).hex());link.symlink_to(stage);os.replace(link,current)
-  print('RU release committed atomically; nginx reload was not needed. Previous release:',old)
+  publish_ru(files,feeds,recover_from)
 def check(legacy=False,platform_selection='all'):
  base=LEGACY if legacy else PRIMARY
  opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -117,6 +189,10 @@ def check(legacy=False,platform_selection='all'):
    if r.status!=206 or len(r.read(2048))!=1024:raise RuntimeError('Public Range check failed')
   print('PASS',platform,data['version' if platform=='windows' else 'versionName'],url)
 if __name__=='__main__':
- parser=argparse.ArgumentParser();parser.add_argument('action',choices=['publish','check']);parser.add_argument('--platform',choices=['android','windows','all'],required=True);parser.add_argument('--legacy',action='store_true');parser.add_argument('--fetch',action='store_true');parser.add_argument('--dry-run',action='store_true');a=parser.parse_args()
- try:publish(a.legacy,a.fetch,a.dry_run,a.platform) if a.action=='publish' else check(a.legacy,a.platform)
+ parser=argparse.ArgumentParser();parser.add_argument('action',choices=['publish','check']);parser.add_argument('--platform',choices=['android','windows','all'],required=True);parser.add_argument('--legacy',action='store_true');parser.add_argument('--fetch',action='store_true');parser.add_argument('--dry-run',action='store_true')
+ parser.add_argument('--recover-from',metavar='RELEASE',help='reuse verified payloads from an inactive RU staging directory')
+ a=parser.parse_args()
+ if a.recover_from and a.action != 'publish':
+  parser.error('--recover-from is only valid for publish')
+ try:publish(a.legacy,a.fetch,a.dry_run,a.platform,a.recover_from) if a.action=='publish' else check(a.legacy,a.platform)
  except Exception as e:print('ERROR:',e);raise SystemExit(1)

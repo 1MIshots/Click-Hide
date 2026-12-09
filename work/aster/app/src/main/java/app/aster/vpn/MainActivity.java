@@ -30,11 +30,11 @@ public final class MainActivity extends Activity {
     private boolean storeHealthy=true, storeRecoverable, storeRecovering;private int createdTextScale;
     private boolean startRequested=false,launchActionsDone;private long automaticPingRevision=-1;
     private LinearLayout root,body,catalogHost;
-    private TextView allFilter,favoriteFilter;private View sortButton;private String catalogSort="default";private boolean favoritesOnly;private final Map<String,String> profileSignatures=new HashMap<>();
+    private View sortButton;private String catalogSort="default";private final Map<String,String> profileSignatures=new HashMap<>();
     private TextView timer,memory;
     private AppSettings viewSettings;private boolean lightAppearance;
     private ScrollView contentScroll;
-    private final int[] scrollPositions={0,0,0};private String accountSelection="",pendingHomeSubscription="";private int renderedPage=-1;private boolean restoringScroll;
+    private final int[] scrollPositions={0,0};private String pendingHomeSubscription="";private int renderedPage=-1;private boolean restoringScroll;
     private long loadedRevision=-1,loadedRefreshRevision=-1,lastMemoryAt=0,lastPingAt=0;
     private final Map<String,Long> latencies=new HashMap<>();private final Map<String,TextView> pingViews=new HashMap<>();
     private final Set<String> pendingPingIds=new HashSet<>();private final Map<String,TextView> groupPingButtons=new HashMap<>();
@@ -49,28 +49,51 @@ public final class MainActivity extends Activity {
     private final Runnable runtimeChanged=()->{if(!uiVisible)return;boolean changed=store.revision()!=loadedRevision||SubscriptionRefresh.revision()!=loadedRefreshRevision;if(changed)load();render();};
     private final Runnable ticker=new Runnable(){public void run(){if(!uiVisible||page!=0||viewSettings==null)return;updateTimer();if(TunnelService.running||viewSettings.memoryMonitor)handler.postDelayed(this,TunnelService.running?Math.max(16,1000-Math.max(0,SystemClock.elapsedRealtime()-TunnelService.connectedAt)%1000):5000);}};
     @Override public void onCreate(Bundle saved) {
-        super.onCreate(saved);IdleShutdown.resume(this);accountSelection=getSharedPreferences("aster",0).getString("accountSelection","");createdTextScale=AppSettings.load(this).textScale;store=new ProfileStore(this);catalogSort=getSharedPreferences("aster",0).getString("catalogSort","default");if(!Arrays.asList(ServerCatalog.SORTS).contains(catalogSort))catalogSort="default";favoritesOnly=getSharedPreferences("aster",0).getBoolean("catalogFavorites",false);
-        if(saved!=null){launchActionsDone=saved.getBoolean("launchActionsDone");page=Math.max(0,Math.min(2,saved.getInt("page",0)));int[] positions=saved.getIntArray("scroll");if(positions!=null&&positions.length==3)System.arraycopy(positions,0,scrollPositions,0,3);else if(positions!=null&&positions.length==2){scrollPositions[0]=positions[0];scrollPositions[2]=positions[1];if(page==1)page=2;}accountSelection=saved.getString("accountSelection","");}
+        super.onCreate(saved);IdleShutdown.resume(this);createdTextScale=AppSettings.load(this).textScale;store=new ProfileStore(this);catalogSort=getSharedPreferences("aster",0).getString("catalogSort","default");if(!Arrays.asList(ServerCatalog.SORTS).contains(catalogSort))catalogSort="default";
+        if(saved!=null){
+            launchActionsDone=saved.getBoolean("launchActionsDone");
+            int[] positions=saved.getIntArray("scroll");
+            int savedPage=saved.getInt("page",0);
+            if(positions!=null&&positions.length>=2){
+                scrollPositions[0]=positions[0];
+                scrollPositions[1]=positions[positions.length-1];
+                page=positions.length==3?(savedPage==2?1:0):(savedPage==1?1:0);
+            }
+        }
         getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
         load();render();handleIntent(getIntent());
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleIntent(intent);}
-    private void handleIntent(Intent intent){if(intent==null)return;String requestedSubscription=intent.getStringExtra("subscriptionId");if(requestedSubscription!=null){intent.removeExtra("subscriptionId");for(Subscription sub:subscriptions)if(sub.id.equals(requestedSubscription)){accountSelection=sub.id;getSharedPreferences("aster",0).edit().putString("accountSelection",sub.id).apply();page=1;render();break;}}if(intent.getBooleanExtra("showHome",false)){intent.removeExtra("showHome");
-        String focus=intent.getStringExtra("homeSubscriptionId");intent.removeExtra("homeSubscriptionId");
-        if(focus!=null&&!focus.isEmpty()){
-            pendingHomeSubscription=focus;
-            favoritesOnly=false;
-            getSharedPreferences("aster",0).edit().putBoolean("catalogFavorites",false).apply();
-            load();
+    private void handleIntent(Intent intent){
+        if(intent==null)return;
+        String focus=intent.getStringExtra("homeSubscriptionId");
+        if(focus==null)focus=intent.getStringExtra("subscriptionId");
+        if(intent.getBooleanExtra("showHome",false)||focus!=null){
+            intent.removeExtra("showHome");
+            intent.removeExtra("homeSubscriptionId");
+            intent.removeExtra("subscriptionId");
+            if(focus!=null&&!focus.isEmpty()){
+                pendingHomeSubscription=focus;
+                load();
+            }
+            page=0;
+            scrollPositions[0]=0;
+            restoringScroll=true;
+            render();
         }
-        page=0;scrollPositions[0]=0;restoringScroll=true;render();}if(intent.getBooleanExtra("manual",false)){intent.removeExtra("manual");page=0;render();manual();return;}String value=intent.getDataString();if(value!=null){intent.setData(null);openImport(value,false);}}
+        if(intent.getBooleanExtra("manual",false)){
+            intent.removeExtra("manual");page=0;render();manual();return;
+        }
+        String value=intent.getDataString();
+        if(value!=null){intent.setData(null);openImport(value,false);}
+    }
     private void openImport(String value,boolean scan){startActivity(new Intent(this,ImportActivity.class).putExtra("input",value).putExtra("scan",scan));}
 
-    @Override protected void onResume(){super.onResume();IdleShutdown.resume(this);if(createdTextScale!=AppSettings.load(this).textScale){recreate();return;}uiVisible=true;UiSignals.add(runtimeChanged);if(!storeHealthy||store.revision()!=loadedRevision||SubscriptionRefresh.revision()!=loadedRefreshRevision)load();render();SubscriptionReminders.requestCheck(this);ProviderNotifications.requestPermission(this);if(launchActionsDone&&viewSettings.updateOnLaunch&&viewSettings.batterySaver)handler.post(this::refreshDue);if(!launchActionsDone){launchActionsDone=true;handler.post(this::launchActions);}if(viewSettings.updateAuto)AppUpdates.checkAsync(this);if(page==1)handler.post(()->accountDue(false));}
+    @Override protected void onResume(){super.onResume();IdleShutdown.resume(this);if(createdTextScale!=AppSettings.load(this).textScale){recreate();return;}uiVisible=true;UiSignals.add(runtimeChanged);if(!storeHealthy||store.revision()!=loadedRevision||SubscriptionRefresh.revision()!=loadedRefreshRevision)load();render();SubscriptionReminders.requestCheck(this);ProviderNotifications.requestPermission(this);if(launchActionsDone&&viewSettings.updateOnLaunch&&viewSettings.batterySaver)handler.post(this::refreshDue);if(!launchActionsDone){launchActionsDone=true;handler.post(this::launchActions);}if(!Distribution.PLAY&&viewSettings.updateAuto)AppUpdates.checkAsync(this);if(StoreConsent.unanswered(this))StoreConsent.show(this,this::launchActions);}
     @Override protected void onPause(){uiVisible=false;UiSignals.remove(runtimeChanged);handler.removeCallbacks(ticker);cancelPings();super.onPause();}
     @Override protected void onStop(){saveScroll();if(root!=null)root.removeAllViews();root=null;body=null;catalogHost=null;contentScroll=null;timer=null;memory=null;pingViews.clear();groupPingButtons.clear();virtualLists.clear();super.onStop();}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);io.shutdown();pingWorkers.shutdownNow();if(pendingBackup!=null)Arrays.fill(pendingBackup,(byte)0);if(restorePassword!=null)Arrays.fill(restorePassword,'\0');super.onDestroy();}
-    @Override protected void onSaveInstanceState(Bundle out){if(contentScroll!=null&&!restoringScroll&&renderedPage>=0)scrollPositions[renderedPage]=contentScroll.getScrollY();out.putBoolean("launchActionsDone",launchActionsDone);out.putString("accountSelection",accountSelection);out.putInt("page",page);out.putIntArray("scroll",scrollPositions.clone());super.onSaveInstanceState(out);}
+    @Override protected void onSaveInstanceState(Bundle out){if(contentScroll!=null&&!restoringScroll&&renderedPage>=0)scrollPositions[renderedPage]=contentScroll.getScrollY();out.putBoolean("launchActionsDone",launchActionsDone);out.putInt("page",page);out.putIntArray("scroll",scrollPositions.clone());super.onSaveInstanceState(out);}
     private void load(){try{ProfileStore.State s=store.loadState();reconcileMeasurements(s.profiles);profiles=s.profiles;subscriptions=s.subscriptions;updating.clear();for(Subscription sub:subscriptions)if(SubscriptionRefresh.running(sub.id))updating.add(sub.id);loadedRevision=s.revision;loadedRefreshRevision=SubscriptionRefresh.revision();storeHealthy=true;storeRecoverable=false;}
         catch(ProfileStore.Unreadable unavailable){
             storeHealthy=false;
@@ -115,7 +138,6 @@ public final class MainActivity extends Activity {
                             runOnUiThread(() -> {
                                 if (isDestroyed()) return;
                                 storeRecovering = false;
-                                if (recovered) accountSelection = "";
                                 load();
                                 render();
                                 if (recovered) toast("Новое хранилище готово");
@@ -156,16 +178,16 @@ public final class MainActivity extends Activity {
         setContentView(root);root.requestApplyInsets();
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
         if(page==0){ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.ic_clickhide);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);logo.setClipToOutline(true);logo.setBackground(shape(CARD,10));header.addView(logo,new LinearLayout.LayoutParams(dp(34),dp(34)));}
-        TextView brand=text(page==0?"ClickHide":page==1?"Подписка":"Настройки",24,TEXT);brand.setSingleLine(true);brand.setAutoSizeTextTypeUniformWithConfiguration(18,24,1,android.util.TypedValue.COMPLEX_UNIT_SP);brand.setTypeface(null,Typeface.BOLD);brand.setPadding(page==0?dp(10):0,0,0,0);header.addView(brand,new LinearLayout.LayoutParams(0,dp(52),1));
+        TextView brand=text(page==0?AppInfo.DISPLAY_NAME:"Настройки",24,TEXT);brand.setSingleLine(true);brand.setAutoSizeTextTypeUniformWithConfiguration(18,24,1,android.util.TypedValue.COMPLEX_UNIT_SP);brand.setTypeface(null,Typeface.BOLD);brand.setPadding(page==0?dp(10):0,0,0,0);header.addView(brand,new LinearLayout.LayoutParams(0,dp(52),1));
         if(page==0){Appearance a=new Appearance(this,viewSettings);header.addView(Ui.qrButton(this,a,()->openImport("",true)),new LinearLayout.LayoutParams(-2,dp(44)));LinearLayout.LayoutParams plus=new LinearLayout.LayoutParams(dp(44),dp(44));plus.setMargins(dp(8),0,0,0);header.addView(Ui.tool(this,"add","Добавить подписку или сервер",a,this::addMenu),plus);}root.addView(header);gap(root,12);
 
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setClipToPadding(false);scroll.setVerticalScrollBarEnabled(false);
         contentScroll=scroll;body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));scroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{for(ServerRows rows:virtualLists)rows.update();});
-        if(page==0){profileRecoveryBanner();updateBanner();connection();}else if(page==1)subscriptionPage();else settingsPage();
+        if(page==0){profileRecoveryBanner();if(!Distribution.PLAY)updateBanner();connection();}else settingsPage();
         gap(body,24);
         if(page==0&&viewSettings.connectionPosition.equals("bottom"))connectionDock();
-        LinearLayout nav=new LinearLayout(this);nav.setPadding(dp(4),dp(4),dp(4),dp(4));nav.setBackground(shape(CARD,26));Appearance navColors=new Appearance(this,viewSettings);String[] labels={"Главная","Подписка","Настройки"},icons={"home","subscription","settings"};
-        for(int i=0;i<3;i++){final int next=i;boolean active=page==i;LinearLayout tab=new LinearLayout(this);tab.setOrientation(1);tab.setGravity(Gravity.CENTER);tab.setContentDescription(labels[i]);tab.setSelected(active);tab.setBackground(touchSurface(active?navColors.selected:CARD,22,0));ImageView icon=new ImageView(this);icon.setImageDrawable(new Ui.Glyph(icons[i],active?LIME:MUTED));tab.addView(icon,new LinearLayout.LayoutParams(dp(20),dp(20)));TextView label=text(labels[i],11,active?LIME:MUTED);label.setTypeface(null,active?Typeface.BOLD:Typeface.NORMAL);label.setSingleLine(true);label.setGravity(Gravity.CENTER);label.setPadding(0,dp(3),0,0);tab.addView(label);tab.setOnClickListener(v->{Ui.feedback(v);if(page!=next){if(next!=0)cancelPings();page=next;render();body.setAlpha(.86f);body.animate().alpha(1f).setDuration(160).start();if(next==1)handler.post(()->accountDue(false));}});LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(0,dp(50),1);nav.addView(tab,bounds);}LinearLayout.LayoutParams navBounds=new LinearLayout.LayoutParams(-1,-2);navBounds.setMargins(0,dp(4),0,dp(6));root.addView(nav,navBounds);
+        LinearLayout nav=new LinearLayout(this);nav.setPadding(dp(4),dp(4),dp(4),dp(4));nav.setBackground(shape(CARD,26));Appearance navColors=new Appearance(this,viewSettings);String[] labels={"Главная","Настройки"},icons={"home","settings"};
+        for(int i=0;i<labels.length;i++){final int next=i;boolean active=page==i;LinearLayout tab=new LinearLayout(this);tab.setOrientation(1);tab.setGravity(Gravity.CENTER);tab.setContentDescription(labels[i]);tab.setSelected(active);tab.setBackground(touchSurface(active?navColors.selected:CARD,22,0));ImageView icon=new ImageView(this);icon.setImageDrawable(new Ui.Glyph(icons[i],active?LIME:MUTED));tab.addView(icon,new LinearLayout.LayoutParams(dp(20),dp(20)));TextView label=text(labels[i],11,active?LIME:MUTED);label.setTypeface(null,active?Typeface.BOLD:Typeface.NORMAL);label.setSingleLine(true);label.setGravity(Gravity.CENTER);label.setPadding(0,dp(3),0,0);tab.addView(label);tab.setOnClickListener(v->{Ui.feedback(v);if(page!=next){if(next!=0)cancelPings();page=next;render();body.setAlpha(.86f);body.animate().alpha(1f).setDuration(160).start();}});LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(0,dp(50),1);nav.addView(tab,bounds);}LinearLayout.LayoutParams navBounds=new LinearLayout.LayoutParams(-1,-2);navBounds.setMargins(0,dp(4),0,dp(6));root.addView(nav,navBounds);
 
         root.setFocusableInTouchMode(true);root.requestFocus();restoringScroll=true;final int restoreY=scrollPositions[page];scroll.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){public boolean onPreDraw(){scroll.getViewTreeObserver().removeOnPreDrawListener(this);if(contentScroll==scroll){
             int destination=restoreY;
@@ -176,10 +198,47 @@ public final class MainActivity extends Activity {
             }
             scroll.scrollTo(0,destination);restoringScroll=false;for(ServerRows rows:virtualLists)rows.update();}return true;}});handler.removeCallbacks(ticker);handler.post(ticker);
     }
-    private Subscription accountSubscription(){for(Subscription sub:subscriptions)if(sub.id.equals(accountSelection))return sub;Profile current=selected();if(current!=null)for(Subscription sub:subscriptions)if(sub.id.equals(current.subscriptionId))return sub;return subscriptions.isEmpty()?null:subscriptions.get(0);}
-    private void accountDue(boolean force){Subscription sub=accountSubscription();if(sub!=null&&uiVisible&&page==1)SubscriptionAccountSync.start(this,sub,force);}
-    private void subscriptionPage(){Subscription selected=accountSubscription();new SubscriptionPage(this,body,new SubscriptionPage.Host(){public void choose(String id){accountSelection=id;getSharedPreferences("aster",0).edit().putString("accountSelection",id).apply();scrollPositions[1]=0;render();accountDue(false);}public void refresh(Subscription sub){SubscriptionAccountSync.start(MainActivity.this,sub,true);}public void open(String url){openProviderUrl(url);}public void add(){openImport("",false);}public void changed(){load();render();}public boolean visible(){return uiVisible&&page==1;}}).render(subscriptions,selected==null?"":selected.id);}
-    private void updateBanner(){AppUpdates.Release update=AppUpdates.cached(this);if(!AppUpdates.available(this,update))return;boolean ready=AppUpdates.hasReady(this,update);LinearLayout banner=card();banner.setBackground(outlined(CARD,20,LIME));banner.setContentDescription("Доступно обновление ClickHide");TextView title=text("Новая версия "+update.versionName,16,TEXT);title.setTypeface(null,Typeface.BOLD);banner.addView(title);gap(banner,6);TextView details=text(ready?"Обновление скачано. Можно установить.":update.notes.isEmpty()?"Доступно обновление ClickHide.":update.notes,12,MUTED);details.setMaxLines(2);details.setEllipsize(android.text.TextUtils.TruncateAt.END);banner.addView(details);gap(banner,12);banner.addView(Ui.action(this,ready?"Установить обновление":"Скачать и установить",new Appearance(this,viewSettings),()->startActivity(new Intent(this,SettingsActivity.class).putExtra("page","updates").putExtra("downloadVersion",update.versionCode))));body.addView(banner);gap(body,14);}
+    private void serviceLinks(LinearLayout parent,Subscription sub){
+        Appearance appearance=new Appearance(this,viewSettings);
+        LinearLayout links=new LinearLayout(this);
+        links.setPadding(dp(14),dp(4),dp(14),dp(8));
+        if(!Distribution.PLAY)addServiceLink(links,appearance,"Бот",AppInfo.BOT_URL);
+        addServiceLink(links,appearance,"Поддержка",AppInfo.SUPPORT_URL);
+        if(!Distribution.PLAY){
+            String website=SubscriptionClient.safeWebUrl(sub.webUrl);
+            if(!website.isEmpty())addServiceLink(links,appearance,"Сайт",website);
+        }
+        parent.addView(links);
+    }
+    private void addServiceLink(LinearLayout links,Appearance appearance,String label,String url){
+        android.widget.Button button=new android.widget.Button(this);
+        button.setGravity(Gravity.CENTER);
+        button.setText(label);
+        button.setTextSize(11);
+        button.setTextColor(appearance.text);
+        button.setTypeface(null,Typeface.BOLD);
+        button.setAllCaps(false);
+        button.setSingleLine(true);
+        button.setPadding(dp(9),0,dp(9),0);
+        button.setMinWidth(0);
+        button.setMinHeight(0);
+        button.setMinimumWidth(dp(58));
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Appearance.mix(appearance.card,appearance.accent,.24f)),
+                Ui.shape(this,Appearance.mix(appearance.card,appearance.accent,.09f),12,
+                        Appearance.mix(appearance.border,appearance.accent,.25f)),null));
+        Ui.Glyph icon=new Ui.Glyph("external",appearance.accent);
+        icon.setBounds(0,0,dp(14),dp(14));
+        button.setCompoundDrawables(icon,null,null,null);
+        button.setCompoundDrawablePadding(dp(5));
+        button.setContentDescription(label);
+        button.setOnClickListener(v->{Ui.feedback(v);openProviderUrl(url);});
+        button.setFocusable(true);
+        LinearLayout.LayoutParams bounds=new LinearLayout.LayoutParams(-2,dp(40));
+        if(links.getChildCount()>0)bounds.setMarginStart(dp(6));
+        links.addView(button,bounds);
+    }
+    private void updateBanner(){AppUpdates.Release update=AppUpdates.cached(this);if(!AppUpdates.available(this,update))return;boolean ready=AppUpdates.hasReady(this,update);LinearLayout banner=card();banner.setBackground(outlined(CARD,20,LIME));banner.setContentDescription("Доступно обновление Click");TextView title=text("Новая версия "+update.versionName,16,TEXT);title.setTypeface(null,Typeface.BOLD);banner.addView(title);gap(banner,6);TextView details=text(ready?"Обновление скачано. Можно установить.":update.notes.isEmpty()?"Доступно обновление Click.":update.notes,12,MUTED);details.setMaxLines(2);details.setEllipsize(android.text.TextUtils.TruncateAt.END);banner.addView(details);gap(banner,12);banner.addView(Ui.action(this,ready?"Установить обновление":"Скачать и установить",new Appearance(this,viewSettings),()->startActivity(new Intent(this,SettingsActivity.class).putExtra("page","updates").putExtra("downloadVersion",update.versionCode))));body.addView(banner);gap(body,14);}
     private void saveScroll(){if(contentScroll!=null&&!restoringScroll&&renderedPage>=0)scrollPositions[renderedPage]=contentScroll.getScrollY();}
     private void serverRows(LinearLayout box,List<Profile> nodes){if(nodes.size()<=30){for(Profile p:nodes)serverRow(box,p);return;}ServerRows rows=new ServerRows(nodes);virtualLists.add(rows);box.addView(rows,new LinearLayout.LayoutParams(-1,nodes.size()*rows.rowHeight));}
     /** Fixed-height spacers preserve the ScrollView position; only nearby rows own Views. */
@@ -194,7 +253,7 @@ public final class MainActivity extends Activity {
 
     private void eyebrow(String s){TextView e=text(s,10,MUTED);e.setLetterSpacing(.18f);e.setTypeface(null,Typeface.BOLD);body.addView(e);gap(body,16);}
     static String duration(long seconds){long n=Math.max(0,seconds);return String.format(Locale.ROOT,"%02d:%02d:%02d",n/3600,(n/60)%60,n%60);}
-    private void updateTimer(){if(timer!=null){String value=duration(TunnelService.elapsedSeconds());if(!value.contentEquals(timer.getText()))timer.setText(value);}if(memory!=null&&SystemClock.elapsedRealtime()-lastMemoryAt>=5000){lastMemoryAt=SystemClock.elapsedRealtime();io.execute(()->{AppMemory.Sample sample=AppMemory.read(getApplicationContext());runOnUiThread(()->{if(uiVisible&&memory!=null){memory.setText(sample.label());memory.setContentDescription("ОЗУ ClickHide · "+sample.detail());}});});}}
+    private void updateTimer(){if(timer!=null){String value=duration(TunnelService.elapsedSeconds());if(!value.contentEquals(timer.getText()))timer.setText(value);}if(memory!=null&&SystemClock.elapsedRealtime()-lastMemoryAt>=5000){lastMemoryAt=SystemClock.elapsedRealtime();io.execute(()->{AppMemory.Sample sample=AppMemory.read(getApplicationContext());runOnUiThread(()->{if(uiVisible&&memory!=null){memory.setText(sample.label());memory.setContentDescription("ОЗУ Click · "+sample.detail());}});});}}
     private void connection(){
         Appearance a=new Appearance(this,viewSettings);
         if (viewSettings.connectionPosition.equals("card")) {
@@ -222,7 +281,7 @@ public final class MainActivity extends Activity {
             body.addView(hero);
             gap(body,18);
         }
-        if(viewSettings.memoryMonitor){memory=text("ОЗУ ClickHide…",11,MUTED);memory.setPadding(dp(4),0,0,dp(10));memory.setContentDescription("ОЗУ ClickHide");body.addView(memory);lastMemoryAt=0;updateTimer();}
+        if(viewSettings.memoryMonitor){memory=text("ОЗУ Click…",11,MUTED);memory.setPadding(dp(4),0,0,dp(10));memory.setContentDescription("ОЗУ Click");body.addView(memory);lastMemoryAt=0;updateTimer();}
         if(!TunnelService.error.isEmpty()){TextView error=text(TunnelService.error,12,0xffef9999);error.setPadding(dp(14),dp(12),dp(14),dp(12));error.setBackground(shape(a.announcement,14));error.setOnClickListener(v->error("Подключение",TunnelService.error));body.addView(error);gap(body,12);}
         catalogControls();catalogHost=new LinearLayout(this);catalogHost.setOrientation(1);body.addView(catalogHost);renderCatalog();
     }
@@ -235,46 +294,31 @@ public final class MainActivity extends Activity {
     }
     private void catalogControls() {
         if (profiles.isEmpty() && subscriptions.isEmpty()) return;
-        if (profiles.isEmpty()) {
-            TextView title = text("Серверы",20,TEXT);
-            title.setTypeface(null,Typeface.BOLD);
-            body.addView(title);
-        } else {
-            LinearLayout controls = new LinearLayout(this);
-            controls.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout filters = new LinearLayout(this);
-            filters.setGravity(Gravity.CENTER_VERTICAL);
-            filters.setPadding(dp(3),dp(2),dp(3),dp(2));
-            filters.setBackground(shape(CARD,24));
-            allFilter = filterChip("Все",()->setCatalogFilter(false));
-            favoriteFilter = filterChip("Избранное",()->setCatalogFilter(true));
-            filters.addView(allFilter,new LinearLayout.LayoutParams(0,dp(44),1));
-            filters.addView(favoriteFilter,new LinearLayout.LayoutParams(0,dp(44),1));
-            controls.addView(filters,new LinearLayout.LayoutParams(0,-2,1));
-            sortButton = Ui.tool(this,"sort","Сортировка серверов",new Appearance(this,viewSettings),this::chooseCatalogSort);
-            LinearLayout.LayoutParams sortBounds = new LinearLayout.LayoutParams(dp(48),dp(48));
-            sortBounds.setMargins(dp(8),0,0,0);
-            controls.addView(sortButton,sortBounds);
-            body.addView(controls);
+        LinearLayout controls = new LinearLayout(this);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text("Серверы",20,TEXT);
+        title.setTypeface(null,Typeface.BOLD);
+        controls.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        if(!profiles.isEmpty()){
+            sortButton=Ui.tool(this,"sort","Сортировка серверов",new Appearance(this,viewSettings),this::chooseCatalogSort);
+            controls.addView(sortButton,new LinearLayout.LayoutParams(dp(48),dp(48)));
         }
+        body.addView(controls);
         gap(body,12);
     }
-    private TextView filterChip(String title,Runnable action){TextView chip=text(title,12,TEXT);chip.setGravity(Gravity.CENTER);chip.setSingleLine(true);chip.setAutoSizeTextTypeUniformWithConfiguration(10,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);chip.setTypeface(null,Typeface.BOLD);chip.setFocusable(true);chip.setOnClickListener(v->{Ui.feedback(v);action.run();});return chip;}
-    private void setCatalogFilter(boolean favorites){favoritesOnly=favorites;getSharedPreferences("aster",0).edit().putBoolean("catalogFavorites",favorites).apply();renderCatalog();}
     private void chooseCatalogSort(){String[] labels={"Порядок провайдера","По названию","По задержке"};int selected=Arrays.asList(ServerCatalog.SORTS).indexOf(catalogSort);new AppDialog(this).setTitle("Сортировка серверов").setSingleChoiceItems(labels,selected,(dialog,index)->{catalogSort=ServerCatalog.SORTS[index];getSharedPreferences("aster",0).edit().putString("catalogSort",catalogSort).apply();dialog.dismiss();renderCatalog();}).setNegativeButton("Отмена",null).show();}
     private void renderCatalog(){
         if(!uiVisible||catalogHost==null||page!=0)return;catalogHost.removeAllViews();pingViews.clear();virtualLists.clear();Appearance a=new Appearance(this,viewSettings);
         if (!profiles.isEmpty()) {
-        allFilter.setSelected(!favoritesOnly);favoriteFilter.setSelected(favoritesOnly);allFilter.setBackground(touchSurface(!favoritesOnly?a.selected:CARD,22,0));favoriteFilter.setBackground(touchSurface(favoritesOnly?a.selected:CARD,22,0));allFilter.setTextColor(!favoritesOnly?LIME:MUTED);favoriteFilter.setTextColor(favoritesOnly?LIME:MUTED);allFilter.setContentDescription("Все серверы");favoriteFilter.setContentDescription("Избранные серверы");sortButton.setSelected(!catalogSort.equals("default"));sortButton.setBackground(touchSurface(sortButton.isSelected()?a.selected:CARD,22,0));
+            sortButton.setSelected(!catalogSort.equals("default"));sortButton.setBackground(touchSurface(sortButton.isSelected()?a.selected:CARD,22,0));
         }
-        List<Profile> visible=ServerCatalog.select(profiles,subscriptions,"",favoritesOnly,catalogSort,latencies);
+        List<Profile> visible=ServerCatalog.select(profiles,subscriptions,"",catalogSort,latencies);
         Map<String,List<Profile>> groups=new LinkedHashMap<>();for(Profile profile:visible)groups.computeIfAbsent(profile.subscriptionId,key->new ArrayList<>()).add(profile);
-        boolean filtered=favoritesOnly;for(Subscription sub:subscriptions){List<Profile> nodes=groups.getOrDefault(sub.id,Collections.emptyList());if(!filtered||!nodes.isEmpty())subscriptionCard(sub,nodes);}
+        for(Subscription sub:subscriptions)subscriptionCard(sub,groups.getOrDefault(sub.id,Collections.emptyList()));
         List<Profile> custom=groups.getOrDefault("",Collections.emptyList());if(!custom.isEmpty()){LinearLayout box=card(),header=new LinearLayout(this);box.setPadding(dp(4),dp(10),dp(4),dp(4));header.setGravity(Gravity.CENTER_VERTICAL);TextView title=text("Свои серверы",15,TEXT);title.setTypeface(null,Typeface.BOLD);title.setPadding(dp(10),0,0,0);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));View ping=Ui.tool(this,"ping","Проверить пинг своих серверов",a,()->pingProfiles(custom));header.addView(ping,new LinearLayout.LayoutParams(dp(44),dp(44)));box.addView(header);serverRows(box,custom);catalogHost.addView(box);}
-        if(visible.isEmpty()&&(subscriptions.isEmpty()||favoritesOnly&&!profiles.isEmpty())){LinearLayout empty=card();String title=profiles.isEmpty()&&subscriptions.isEmpty()?"Добавьте подписку":favoritesOnly?"Пока нет избранных":"Серверы не найдены";empty.addView(text(title,18,TEXT));gap(empty,8);empty.addView(text(profiles.isEmpty()&&subscriptions.isEmpty()?"Вставьте ссылку или отсканируйте QR-код.":favoritesOnly?"Нажмите звезду рядом с сервером — он появится здесь.":"Обновите подписку или покажите все серверы.",13,MUTED));gap(empty,14);empty.addView(Ui.action(this,profiles.isEmpty()&&subscriptions.isEmpty()?"Добавить подписку":"Показать все серверы",a,()->{if(profiles.isEmpty()&&subscriptions.isEmpty())addMenu();else{setCatalogFilter(false);}}));catalogHost.addView(empty);}
+        if(visible.isEmpty()&&subscriptions.isEmpty()){LinearLayout empty=card();empty.addView(text("Добавьте подписку",18,TEXT));gap(empty,8);empty.addView(text("Вставьте ссылку или отсканируйте QR-код.",13,MUTED));gap(empty,14);empty.addView(Ui.action(this,"Добавить подписку",a,this::addMenu));catalogHost.addView(empty);}
         catalogHost.post(()->{for(ServerRows rows:virtualLists)rows.update();});
     }
-    private void toggleFavorite(Profile p){try{store.setFavorite(p.id,!p.favorite);load();renderCatalog();toast(p.favorite?"Убрано из избранного":"Добавлено в избранное");}catch(Exception e){error("Избранное",e.getMessage());}}
 
     private String connectionStatus() {
         if (TunnelService.busy) return TunnelService.state;
@@ -331,12 +375,23 @@ public final class MainActivity extends Activity {
     private void subscriptionCard(Subscription s,List<Profile> nodes){
         Appearance a=new Appearance(this,viewSettings);LinearLayout box=card();box.setTag("home-subscription:"+s.id);box.setPadding(0,0,0,dp(6));long used=SubscriptionHeader.used(s);String traffic=s.uploaded>=0||s.downloaded>=0?"Трафик: "+bytes(used)+" / "+(s.total>0?bytes(s.total):"∞"):"Трафик: нет данных";
         box.addView(new SubscriptionHeader(this,a,s,updating.contains(s.id),traffic,viewSettings.pingMethod.equals("head")?"via Proxy HEAD":viewSettings.pingMethod.equals("http")?"via Proxy GET":"TCP",()->refreshSubscription(s,true),()->pingSubscription(s),()->subscriptionMenu(s)));
+        serviceLinks(box,s);
         if(!s.lastError.isEmpty()){TextView problem=text(s.lastError,12,0xffefa989);problem.setPadding(dp(14),dp(4),dp(14),dp(10));problem.setMaxLines(3);problem.setOnClickListener(v->error("Обновление подписки",s.lastError));box.addView(problem);}
-        String note=s.customNote.isEmpty()?s.announce:s.customNote;if(!note.isEmpty()){TextView announcement=text(note,12,TEXT);announcement.setTextIsSelectable(true);announcement.setPadding(dp(11),dp(9),dp(11),dp(9));announcement.setBackground(shape(a.announcement,12));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(dp(14),0,dp(14),dp(6));box.addView(announcement,p);}
+        String note=s.customNote.isEmpty()?(Distribution.PLAY?"":s.announce):s.customNote;if(!note.isEmpty()){TextView announcement=text(note,12,TEXT);announcement.setTextIsSelectable(true);announcement.setPadding(dp(11),dp(9),dp(11),dp(9));announcement.setBackground(shape(a.announcement,12));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(dp(14),0,dp(14),dp(6));box.addView(announcement,p);}
         serverRows(box,nodes);catalogHost.addView(box);gap(catalogHost,14);
     }
     private void serverRow(LinearLayout parent,Profile p){
-        boolean active=p.id.equals(TunnelService.running?TunnelService.activeProfileId:store.selected());Appearance a=new Appearance(this,viewSettings);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(11),dp(14),dp(11));row.setMinimumHeight(dp(62));row.setBackground(touchSurface(active?a.selected:CARD,18,0));View marker=new View(this);marker.setBackground(shape(active?LIME:Color.TRANSPARENT,4));row.addView(marker,new LinearLayout.LayoutParams(dp(3),dp(34)));LinearLayout column=new LinearLayout(this);column.setOrientation(1);column.setPadding(dp(12),0,dp(6),0);TextView name=text(p.name,15,active?LIME:TEXT);name.setMaxLines(2);name.setHorizontallyScrolling(false);name.setTag("server-name");name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setTypeface(null,Typeface.BOLD);column.addView(name);gap(column,4);LinearLayout details=new LinearLayout(this);details.setGravity(Gravity.CENTER_VERTICAL);TextView protocol=text(p.description(),11,MUTED);protocol.setSingleLine(true);protocol.setEllipsize(android.text.TextUtils.TruncateAt.END);details.addView(protocol,new LinearLayout.LayoutParams(0,-2,1));TextView latency=text(latency(p.id),12,MUTED);paintLatency(latency,p.id);latency.setGravity(Gravity.RIGHT);latency.setContentDescription((LatencyProbe.usesHttp(p,viewSettings)?viewSettings.pingMethod.equals("head")?"via Proxy HEAD":"via Proxy GET":"TCP")+"-пинг: "+p.name);pingViews.put(p.id,latency);latency.setTextSize(11);latency.setPadding(dp(6),0,0,0);details.addView(latency,new LinearLayout.LayoutParams(-2,-2));column.addView(details);row.addView(column,new LinearLayout.LayoutParams(0,-2,1));View favorite=Ui.tool(this,p.favorite?"star-filled":"star",(p.favorite?"Убрать из избранного: ":"В избранное: ")+p.name,a,()->toggleFavorite(p));favorite.setSelected(p.favorite);LinearLayout.LayoutParams favoriteBounds=new LinearLayout.LayoutParams(dp(44),dp(44));favoriteBounds.setMargins(dp(4),0,0,0);row.addView(favorite,favoriteBounds);row.setOnClickListener(v->selectServer(p));if(p.subscriptionId.isEmpty())row.setOnLongClickListener(v->{profileActions(p);return true;});row.setContentDescription("Выбрать сервер: "+p.name);parent.addView(new SwipePingRow(this,row,a,()->pingProfiles(Collections.singletonList(p)),()->deleteServer(p),p.name));View divider=new View(this);divider.setBackgroundColor(BORDER);LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,dp(.5f));line.setMargins(dp(16),0,dp(14),0);parent.addView(divider,line);
+        boolean active=p.id.equals(TunnelService.running?TunnelService.activeProfileId:store.selected());Appearance a=new Appearance(this,viewSettings);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(11),dp(14),dp(11));row.setMinimumHeight(dp(62));row.setBackground(touchSurface(active?a.selected:CARD,18,0));View marker=new View(this);marker.setBackground(shape(active?LIME:Color.TRANSPARENT,4));row.addView(marker,new LinearLayout.LayoutParams(dp(3),dp(34)));LinearLayout column=new LinearLayout(this);column.setOrientation(1);column.setPadding(dp(12),0,dp(6),0);TextView name=text(ServerPresentation.title(p.name),15,active?LIME:TEXT);name.setMaxLines(2);name.setHorizontallyScrolling(false);name.setTag("server-name");name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setTypeface(null,Typeface.BOLD);column.addView(name);gap(column,4);LinearLayout details=new LinearLayout(this);details.setGravity(Gravity.CENTER_VERTICAL);TextView protocol=text(p.description(),11,MUTED);protocol.setSingleLine(true);protocol.setEllipsize(android.text.TextUtils.TruncateAt.END);details.addView(protocol,new LinearLayout.LayoutParams(0,-2,1));
+        Integer load=ServerPresentation.load(p.name);
+        if(load!=null){
+            TextView indicator=text(load+"%",11,MUTED);
+            indicator.setPadding(dp(5),0,dp(5),0);
+            indicator.setBackground(shape(a.field,7));
+            indicator.setContentDescription("Нагрузка по данным провайдера: "+load+"%");
+            indicator.setTooltipText(indicator.getContentDescription());
+            details.addView(indicator,new LinearLayout.LayoutParams(-2,-2));
+        }
+        TextView latency=text(latency(p.id),12,MUTED);paintLatency(latency,p.id);latency.setGravity(Gravity.RIGHT);latency.setContentDescription((LatencyProbe.usesHttp(p,viewSettings)?viewSettings.pingMethod.equals("head")?"via Proxy HEAD":"via Proxy GET":"TCP")+"-пинг: "+p.name);pingViews.put(p.id,latency);latency.setTextSize(11);latency.setPadding(dp(6),0,0,0);details.addView(latency,new LinearLayout.LayoutParams(-2,-2));column.addView(details);row.addView(column,new LinearLayout.LayoutParams(0,-2,1));row.setOnClickListener(v->selectServer(p));if(p.subscriptionId.isEmpty())row.setOnLongClickListener(v->{profileActions(p);return true;});row.setContentDescription("Выбрать сервер: "+p.name);parent.addView(new SwipePingRow(this,row,a,()->pingProfiles(Collections.singletonList(p)),()->deleteServer(p),p.name));View divider=new View(this);divider.setBackgroundColor(BORDER);LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,dp(.5f));line.setMargins(dp(16),0,dp(14),0);parent.addView(divider,line);
     }
 
     private void deleteServer(Profile p){if(!editable())return;if(!updating.isEmpty()){toast("Дождитесь обновления подписок");return;}new AppDialog(this).setTitle("Удалить с этого устройства?").setMessage(p.name+(p.subscriptionId.isEmpty()?"\n\nБудет удалён только этот сервер.":"\n\nБудет удалён только сохранённый ключ. Сервер подписки может вернуться после обновления.")).setNegativeButton("Отмена",null).setPositiveButton("Удалить",(dialog,which)->{if(!editable())return;if(!updating.isEmpty()){toast("Дождитесь обновления подписок");return;}try{cancelPings();store.removeLocalProfile(p.id);load();render();toast("Сервер удалён с устройства");}catch(Exception failure){error("Сервер",failure.getMessage());}}).show();}
@@ -363,6 +418,7 @@ public final class MainActivity extends Activity {
     private void pingAll(){lastPingAt=SystemClock.elapsedRealtime();pingProfiles(new ArrayList<>(profiles));}
     private void pingSubscription(Subscription subscription){List<Profile> nodes=new ArrayList<>();for(Profile p:profiles)if(p.subscriptionId.equals(subscription.id))nodes.add(p);if(nodes.isEmpty()){toast("В подписке ещё нет серверов");return;}pingProfiles(nodes);}
     private void pingProfiles(List<Profile> snapshot){
+        if(!StoreConsent.require(this,()->pingProfiles(snapshot)))return;
         AppSettings preferences=AppSettings.load(this);TunnelService.log("Пинг: "+(preferences.pingMethod.equals("head")?"Proxy HEAD":preferences.pingMethod.equals("http")?"Proxy GET":"TCP, UDP-профили через GET")+" · "+snapshot.size()+" серверов · TCP "+preferences.pingTimeout+" мс · Proxy "+preferences.proxyPingTimeout+" мс");final int generation=pingGeneration;List<Profile> http=new ArrayList<>(),tcp=new ArrayList<>();final SocksHttp.Cancellation cancellation=pingCancellation;
         pingTasks.removeIf(Future::isDone);for(Profile p:snapshot){if(!pendingPingIds.add(p.id))continue;latencies.put(p.id,-2L);TextView view=pingViews.get(p.id);if(view!=null)view.setText("…");if(LatencyProbe.usesHttp(p,preferences))http.add(p);else tcp.add(p);}
         pingTasks.addAll(TcpProbes.submit(pingWorkers,tcp,preferences,cancellation,(id,value)->pingResult(id,value,generation)));
@@ -375,12 +431,12 @@ public final class MainActivity extends Activity {
     private void updatePingButtons(){for(Map.Entry<String,TextView> entry:groupPingButtons.entrySet()){TextView button=entry.getValue();boolean waiting=false;for(Profile p:profiles)if(p.subscriptionId.equals(entry.getKey())&&pendingPingIds.contains(p.id)){waiting=true;break;}button.setText(waiting?"…":"◴");button.setTextColor(waiting?LIME:MUTED);button.setEnabled(!waiting);}}
     private void showTunnelLogs(){
         TextView content=text(TunnelService.logs().isEmpty()?"Событий туннеля пока нет.":TunnelService.logs(),12,TEXT);content.setTypeface(Typeface.MONOSPACE);content.setTextIsSelectable(true);content.setPadding(dp(18),dp(12),dp(18),dp(12));ScrollView scroll=new ScrollView(this);scroll.addView(content);
-        new AppDialog(this).setTitle("Логи туннеля").setMessage("Запуски, остановки и ошибки. Секреты профилей скрываются.").setView(scroll).setPositiveButton("Закрыть",null).setNeutralButton("Скопировать",(d,w)->{((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("ClickHide logs",TunnelService.logs()));toast("Журнал скопирован");}).setNegativeButton("Очистить",(d,w)->TunnelService.clearLogs()).show();
+        new AppDialog(this).setTitle("Логи туннеля").setMessage("Запуски, остановки и ошибки. Секреты профилей скрываются.").setView(scroll).setPositiveButton("Закрыть",null).setNeutralButton("Скопировать",(d,w)->{((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Click logs",TunnelService.logs()));toast("Журнал скопирован");}).setNegativeButton("Очистить",(d,w)->TunnelService.clearLogs()).show();
     }
     private void showAbout(){
-        String details="ClickHide "+AppInfo.VERSION+"\nAndroid 8.0+ · ARM64\n\nsing-box 1.14.4 · Xray 26.10.21 · Mieru 3.39.0\n\nUser-Agent: "+SubscriptionClient.USER_AGENT+"\nHWID установки: "+ClientIdentity.get().hwid+"\nAndroid "+ClientIdentity.get().osVersion+" · "+ClientIdentity.get().model+"\n\nGPL-3.0-or-later. Серверы и подписки в приложение не включены. Сетевые ядра sing-box и Mieru: GPL-3.0, Xray: MPL-2.0. libbox.aar — сборка singbox-android/libbox.\n\nПоддерживаются VLESS, Trojan, NaiveProxy, AnyTLS, Mieru, HY2, TUIC; gRPC, XHTTP, Reality. Зашифрованные happ:// и incy:// ссылки не поддерживаются.";
+        String details="Click "+AppInfo.VERSION+"\n"+AppInfo.ANDROID_REQUIREMENTS+"\n\n"+AppInfo.CORE_VERSIONS+"\n\nUser-Agent: "+SubscriptionClient.USER_AGENT+"\nHWID установки: "+ClientIdentity.get().hwid+"\nAndroid "+ClientIdentity.get().osVersion+" · "+ClientIdentity.get().model+"\n\nGPL-3.0-or-later. Серверы и подписки в приложение не включены. Сетевые ядра sing-box и Mieru: GPL-3.0, Xray: MPL-2.0. libbox.aar собрана из исходников SagerNet/sing-box.\n\nПоддерживаются VLESS, Trojan, NaiveProxy, AnyTLS, Mieru, HY2, TUIC; gRPC, XHTTP, Reality. Зашифрованные happ:// и incy:// ссылки не поддерживаются.";
         TextView text=text(details,13,TEXT);text.setTextIsSelectable(true);text.setPadding(dp(20),dp(12),dp(20),dp(12));ScrollView scroll=new ScrollView(this);scroll.addView(text);
-        new AppDialog(this).setTitle("О ClickHide").setView(scroll).setPositiveButton("Закрыть",null).setNegativeButton("Лицензии",(d,w)->showLicenses()).show();
+        new AppDialog(this).setTitle("О Click").setView(scroll).setPositiveButton("Закрыть",null).setNegativeButton("Лицензии",(d,w)->showLicenses()).show();
     }
     private void showLicenses(){try{String[] names=getAssets().list("licenses");new AppDialog(this).setTitle("Лицензии").setItems(names,(d,index)->{try(InputStream in=getAssets().open("licenses/"+names[index])){TextView license=text(readLimited(in),12,TEXT);license.setTextIsSelectable(true);license.setPadding(dp(18),dp(12),dp(18),dp(12));ScrollView scroll=new ScrollView(this);scroll.addView(license);new AppDialog(this).setTitle(names[index]).setView(scroll).setPositiveButton("Закрыть",null).show();}catch(Exception invalid){error("Лицензия","Не удалось открыть текст");}}).show();}catch(Exception invalid){error("Лицензии","Не удалось открыть список");}}
     private void backupDialog(boolean restore){
@@ -388,7 +444,7 @@ public final class MainActivity extends Activity {
         AlertDialog dialog=new AppDialog(this).setTitle(restore?"Восстановить копию":"Создать резервную копию").setMessage(restore?"Укажите пароль копии. Перед заменой данных будет показан состав копии.":"Копия содержит подписки, ключи серверов и настройки. Она будет зашифрована вашим паролем; HWID установки в неё не входит.").setView(password).setNegativeButton("Отмена",null).setPositiveButton("Продолжить",null).create();
         dialog.setOnShowListener(d->dialog.getButton(-1).setOnClickListener(v->{char[] secret=password.getText().toString().toCharArray();if(secret.length<8){Arrays.fill(secret,'\0');password.setError("Нужно не меньше 8 символов");return;}password.setText("");dialog.dismiss();
             if(restore){if(restorePassword!=null)Arrays.fill(restorePassword,'\0');restorePassword=secret;startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),103);}
-            else{toast("Подготавливаем зашифрованную копию…");io.execute(()->{try{byte[] encrypted=BackupCodec.export(this,secret);runOnUiThread(()->{if(isDestroyed()){Arrays.fill(encrypted,(byte)0);return;}if(pendingBackup!=null)Arrays.fill(pendingBackup,(byte)0);pendingBackup=encrypted;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"ClickHide-backup.chbak"),102);});}catch(Exception failure){runOnUiThread(()->error("Резервная копия",failure.getMessage()));}finally{Arrays.fill(secret,'\0');}});}
+            else{toast("Подготавливаем зашифрованную копию…");io.execute(()->{try{byte[] encrypted=BackupCodec.export(this,secret);runOnUiThread(()->{if(isDestroyed()){Arrays.fill(encrypted,(byte)0);return;}if(pendingBackup!=null)Arrays.fill(pendingBackup,(byte)0);pendingBackup=encrypted;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"Click-backup.chbak"),102);});}catch(Exception failure){runOnUiThread(()->error("Резервная копия",failure.getMessage()));}finally{Arrays.fill(secret,'\0');}});}
         }));dialog.show();
     }
     private void backupResult(int request,int result,Intent data){
@@ -409,9 +465,11 @@ public final class MainActivity extends Activity {
         }
         if(TunnelService.running){startService(new Intent(this,TunnelService.class).setAction("stop"));return;}
         if(selected()==null){addMenu();return;}
+        if(!StoreConsent.require(this,this::toggle))return;
         if(!AppSettings.load(this).tunnelMode.equals("proxy")){Intent prepare=android.net.VpnService.prepare(this);if(prepare!=null){startActivityForResult(prepare,100);return;}}startVpn();
     }
     private void startVpn(){
+        if(!StoreConsent.allowed(this))return;
         startRequested=true;handler.postDelayed(()->startRequested=false,3000);
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},200);
         startForegroundService(new Intent(this,TunnelService.class));
@@ -441,11 +499,18 @@ public final class MainActivity extends Activity {
             s=store.putSubscription(s);dialog.dismiss();page=0;load();render();refreshSubscription(s,true);
         }catch(Exception e){problem.setText(e.getMessage()==null?"Проверьте адрес подписки":e.getMessage());}}));dialog.show();
     }
-    private void subscriptionMenu(Subscription s){new AppDialog(this).dangerItem(1).setTitle("Подписка").setItems(new String[]{"Обновить серверы","Удалить подписку"},(d,i)->{if(!editable())return;if(i==0)refreshSubscription(s,true);else new AppDialog(this).setTitle("Удалить подписку?").setMessage("Подписка и её серверы будут удалены с этого устройства.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(x,y)->{try{store.deleteSubscription(s.id);load();render();}catch(Exception e){error("Подписка",e.getMessage());}}).show();}).show();}
+    private void subscriptionMenu(Subscription s){new AppDialog(this).dangerItem(2).setTitle("Подписка").setItems(new String[]{"Обновить серверы","Скопировать ссылку подписки","Удалить подписку"},(d,i)->{if(i==1){SubscriptionShareActivity.copyLink(this,s.id);return;}if(!editable())return;if(i==0)refreshSubscription(s,true);else new AppDialog(this).setTitle("Удалить подписку?").setMessage("Подписка и её серверы будут удалены с этого устройства.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(x,y)->{try{store.deleteSubscription(s.id);load();render();}catch(Exception e){error("Подписка",e.getMessage());}}).show();}).show();}
 
-    private void launchActions(){AppSettings settings=AppSettings.load(this);if(settings.updateOnLaunch&&settings.backgroundUpdates)for(Subscription sub:new ArrayList<>(subscriptions))if(sub.refreshHours>0)refreshSubscription(sub,false);if(settings.pingOnLaunch)ProviderPings.all(this);}
-    private void refreshDue(){if(!storeHealthy||isFinishing()||isDestroyed()||!AppSettings.load(this).backgroundUpdates)return;long now=System.currentTimeMillis();for(Subscription s:new ArrayList<>(subscriptions))if(s.due(now))refreshSubscription(s,false);}
-    private void refreshSubscription(Subscription s,boolean visible){if(!storeHealthy||isDestroyed()||isFinishing())return;updating.add(s.id);render();SubscriptionRefresh.start(this,s).thenAccept(result->runOnUiThread(()->{if(isDestroyed()||isFinishing())return;load();render();if(visible)toast(result.success?"Подписка обновлена":result.error);}));}
+    private void launchActions(){if(!StoreConsent.allowed(this))return;AppSettings settings=AppSettings.load(this);if(settings.updateOnLaunch)refreshDue();if(settings.pingOnLaunch)ProviderPings.all(this);}
+    private void refreshDue(){
+        AppSettings settings=AppSettings.load(this);
+        if(!storeHealthy||isFinishing()||isDestroyed()||startRequested||!settings.backgroundUpdates||!SubscriptionUpdater.canAutoRefresh(this))return;
+        long now=System.currentTimeMillis();
+        for(Subscription sub:subscriptions)
+            if(SubscriptionUpdater.eligible(sub,profiles,TunnelService.running)&&SubscriptionUpdater.due(sub,settings,now))
+                SubscriptionRefresh.start(this,sub);
+    }
+    private void refreshSubscription(Subscription s,boolean visible){if(!storeHealthy||isDestroyed()||isFinishing())return;if(!StoreConsent.require(this,()->refreshSubscription(s,visible)))return;updating.add(s.id);render();SubscriptionRefresh.start(this,s).thenAccept(result->runOnUiThread(()->{if(isDestroyed()||isFinishing())return;load();render();if(visible)toast(result.success?"Подписка обновлена":result.error);}));}
 
     private String subscriptionError(Exception e){if(e instanceof Profile.SubscriptionNotice||e instanceof Profile.SubscriptionDataException||e instanceof SubscriptionClient.DownloadProblem)return e.getMessage();if(e instanceof IOException)return "Не удалось загрузить подписку. Проверьте подключение к сети.";return "Подписка не содержит корректных поддерживаемых серверов.";}
     private void importDialog(){importDialog(null);}

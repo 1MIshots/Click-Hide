@@ -39,7 +39,7 @@ internal sealed partial class MainWindow
     private void OpenServerMenu(Node node)
     {
         ContextMenu menu=new(){PlacementTarget=servers};void Item(string text,Action action){MenuItem item=new(){Header=text};item.Click+=(_,_)=>action();menu.Items.Add(item);}
-        Item("Проверить пинг",()=>Ping(new[]{node}));Item(node.Favorite?"Убрать из избранного":"В избранное",()=>ToggleFavorite(node));Item("Удалить с устройства",()=>RemoveLocalServer(node.Id));menu.IsOpen=true;
+        Item("Проверить пинг",()=>Ping(new[]{node}));Item("Удалить с устройства",()=>RemoveLocalServer(node.Id));menu.IsOpen=true;
     }
     private void RemoveLocalServer(string id)
     {

@@ -4,6 +4,7 @@ local.properties
 app/libs/*.aar
 app/libs/*.jar
 app/src/main/jniLibs/
+app/src/play/jniLibs/
 *.jks
 qa/*.apk
 qa/*.p12

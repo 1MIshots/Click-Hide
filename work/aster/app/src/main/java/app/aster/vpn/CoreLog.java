@@ -16,11 +16,28 @@ final class CoreLog implements CommandClientHandler {
     private static final Pattern JSON_PRIVATE=Pattern.compile("(?i)([\"'](?:"+PRIVATE_KEYS+")[\"']\\s*:\\s*)(?:\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|(?:\\[|\\{)[^\\r\\n]*|[\"'][^\\r\\n]*|[^\\s,;}]+)"),SECRET=Pattern.compile("(?i)(\\b(?:"+PRIVATE_KEYS+")\\s*[:=]\\s*)[^\\r\\n]*");
     private static final Set<String> PROFILE_KEYS=new HashSet<>(Arrays.asList("password","uuid","id","importlink","pass","private_key","privatekey","secret","token"));
     private static final Pattern NATIVE_ERROR=Pattern.compile("(?i)(?:\\[(?:error|fatal|panic)\\]|\"level\"\\s*:\\s*\"(?:error|fatal|panic)\"|(?:^|\\s)(?:ERROR|FATAL|PANIC)(?:\\[|\\s|:))"),NATIVE_WARN=Pattern.compile("(?i)(?:\\[warn(?:ing)?\\]|\"level\"\\s*:\\s*\"warn(?:ing)?\"|(?:^|\\s)WARN(?:ING)?(?:\\[|\\s|:))");
+    private static final Pattern TCP_CLOSE=Pattern.compile(
+            "(?:^|\\s)connection: connection (?:upload|download) closed: close tcp \\S+->\\S+: endpoint not connected\\s*$");
     private final Profile profile;private final Consumer<String> output;private final boolean verbose;private CommandClient client;
     CoreLog(Profile profile,boolean verbose,Consumer<String> output){this.profile=profile;this.verbose=verbose;this.output=output;}
     void start()throws Exception{CommandClientOptions options=new CommandClientOptions();options.addCommand(Libbox.CommandLog);client=new CommandClient(this,options);client.connect();}
     void close(){if(client!=null){try{client.disconnect();}catch(Exception ignored){}client=null;}}
-    public void writeLogs(LogIterator logs){int emitted=0;while(logs.hasNext()){LogEntry entry=logs.next();int level=entry.getLevel();if(level>3&&(!verbose||emitted>=100))continue;output.accept(prefix(level,"")+safe(profile,entry.getMessage()));emitted++;}}
+    public void writeLogs(LogIterator logs){
+        int emitted=0;
+        while(logs.hasNext()){
+            LogEntry entry=logs.next();
+            int level=entry.getLevel();
+            if(level>3&&(!verbose||emitted>=100))continue;
+            String message=entry.getMessage();
+            if(level==2&&isTcpCloseNotice(message)){
+                if(!verbose||emitted>=100)continue;
+                level=5;
+            }
+            output.accept(prefix(level,"")+safe(profile,message));
+            emitted++;
+        }
+    }
+    static boolean isTcpCloseNotice(String line){return TCP_CLOSE.matcher(ANSI.matcher(line).replaceAll("")).find();}
     private static String prefix(int level,String source){return (level<=2?"Ошибка ядра":level==3?"Предупреждение ядра":"Ядро")+(source.isEmpty()?"":" "+source)+": ";}
     static String nativeLine(Profile profile,String raw,boolean verbose){int level=NATIVE_ERROR.matcher(raw).find()?2:NATIVE_WARN.matcher(raw).find()?3:4;if(!verbose&&level>3)return null;return prefix(level,profile.label())+safe(profile,raw);}
     public void clearLogs(){}public void connected(){}public void disconnected(String reason){}public void initializeClashMode(StringIterator modes,String current){}public void setDefaultLogLevel(int level){}public void updateClashMode(String mode){}public void writeConnectionEvents(ConnectionEvents events){}public void writeGroups(OutboundGroupIterator groups){}public void writeOutbounds(OutboundGroupItemIterator outbounds){}public void writeStatus(StatusMessage status){}

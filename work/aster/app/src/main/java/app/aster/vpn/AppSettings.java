@@ -11,6 +11,7 @@ public final class AppSettings {
     public Set<String> packages=new LinkedHashSet<>();
     public String appProxyMode="exclude",defaultAppRoute="vpn";
     public Set<String> directPackages=new LinkedHashSet<>(),vpnPackages=new LinkedHashSet<>();
+    public boolean automaticDirectApps=true;
     public boolean batterySaver=true;
     public boolean hideSystemApps=true,subscriptionReminders=true,notifyProviderUpdates=false,updateOnLaunch=true,pingOnLaunch=false,pingOnUpdate=false;
     public boolean ipv6=false,strictRoute=true,sniff=true,bypassLan=false,disconnectOnLock=true,memoryMonitor=false,pingAuto=false,providerSettings=true,backgroundUpdates=true,tcpFastOpen=false;
@@ -49,9 +50,11 @@ public final class AppSettings {
         if(o.optInt("settingsVersion",0)<8)settings.appMode="off";
         AppRouting.migrate(settings,o.optInt("settingsVersion",0));settings.settingsVersion=9;settings.ruGovBypass=false;
         if(android.os.Build.VERSION.SDK_INT<31)settings.dynamicColors=false;
+        if(Distribution.PLAY&&settings.tunnelMode.equals("proxy"))settings.tunnelMode="tun";
         settings.cornerRadius=20;settings.serverTextSize=15;settings.compactServers=true;settings.showAnnouncement=true;settings.showConnectionHint=false;settings.pingRounds=1;settings.pingAuto=false;settings.routingEnabled=false;settings.excludedRoutes.clear();settings.directDomains.clear();settings.proxyDomains.clear();settings.blockDomains.clear();settings.defaultUserAgent="";settings.updateUrl=AppInfo.UPDATE_URL;settings.updateMirrorUrl="";settings.updateIntervalHours=24;
         return settings;}
     public void validate()throws Exception{
+        if(Distribution.PLAY&&tunnelMode.equals("proxy"))throw new Exception("Выберите режим с VPN");
         ruGovBypass=false;
         AppRouting.prepare(this);AppRouting.validate(packages);if(!Arrays.asList("exclude","include").contains(appProxyMode))throw new Exception("Некорректный режим прокси по приложениям");
         if(!Arrays.asList("dark","amoled","light","system","forest").contains(theme)||!Arrays.asList("off","include","exclude").contains(appMode)||!Arrays.asList("gvisor","system","mixed").contains(stack))throw new Exception("Некорректный режим приложения или туннеля");

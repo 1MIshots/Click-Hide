@@ -12,7 +12,7 @@ final class AppMemory {
     static final class Sample {
         final long kb;final int processes;final boolean approximate;
         Sample(long kb,int processes,boolean approximate){this.kb=kb;this.processes=processes;this.approximate=approximate;}
-        String label(){return String.format(Locale.getDefault(),"ОЗУ ClickHide: %s%.1f МБ",approximate?"≈":"",kb/1024.0);}
+        String label(){return String.format(Locale.getDefault(),"ОЗУ %s: %s%.1f МБ",AppInfo.DISPLAY_NAME,approximate?"≈":"",kb/1024.0);}
         String detail(){return processes+" процессов · "+(approximate?"PSS/RSS":"PSS");}
     }
     private static Sample cached;private static long sampledAt;

@@ -18,6 +18,6 @@ public final class SubscriptionSync {
     public static List<Profile> merge(List<Profile> current,Subscription s,List<Profile> incoming)throws Exception{
         if(incoming.isEmpty())throw new Exception("Подписка не содержит рабочих серверов");Map<String,Profile> old=new LinkedHashMap<>();List<Profile> merged=new ArrayList<>();
         for(Profile p:current){if(p.subscriptionId.equals(s.id))old.put(identity(p),p);else merged.add(p);}Set<String> seen=new HashSet<>();
-        for(Profile p:incoming){p.validate();String key=identity(p);if(!seen.add(key))continue;Profile previous=old.get(key);Profile next=Profile.read(p.json());next.subscriptionId=s.id;next.source=s.url;next.sourceUserAgent=s.userAgent;next.favorite=previous!=null&&previous.favorite;if(previous!=null)next.id=previous.id;next.userRenamed=false;merged.add(next);}return merged;
+        for(Profile p:incoming){p.validate();String key=identity(p);if(!seen.add(key))continue;Profile previous=old.get(key);Profile next=Profile.read(p.json());next.subscriptionId=s.id;next.source=s.url;next.sourceUserAgent=s.userAgent;if(previous!=null)next.id=previous.id;next.userRenamed=false;merged.add(next);}return merged;
     }
 }

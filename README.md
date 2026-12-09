@@ -2,10 +2,10 @@
 
 Исходный код клиентов ClickHide. Android и Windows собраны в одном репозитории и выпускаются независимо.
 
-| Клиент | Исходники | Версия при переносе |
+| Клиент | Исходники | Текущая версия |
 | --- | --- | --- |
-| Android | [work/aster](work/aster) | 0.12.0, versionCode 60 |
-| Windows | [work/clickhide-windows](work/clickhide-windows) | 0.4.5, build 12 |
+| Android | [work/aster](work/aster) | [0.12.7 (70)](https://github.com/1MIshots/Click-Hide/releases/tag/android-v0.12.7) |
+| Windows | [work/clickhide-windows](work/clickhide-windows) | [0.4.12 (19)](https://github.com/1MIshots/Click-Hide/releases/tag/windows-v0.4.12) |
 
 ## Локальная сборка
 
@@ -13,7 +13,7 @@ Android требует JDK 17, Android SDK 36, Build Tools 36.1.0 и NDK 29.0.14
 
 ```powershell
 .\bootstrap.ps1
-.\gradlew.bat assembleDebug
+.\gradlew.bat assembleDirectDebug
 ```
 
 На Windows для сборки настольного клиента нужны PowerShell 7 и Python 3.12+. Из каталога `work/clickhide-windows`:

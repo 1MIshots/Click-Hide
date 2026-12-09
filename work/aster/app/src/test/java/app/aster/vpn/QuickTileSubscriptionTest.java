@@ -39,10 +39,18 @@ public final class QuickTileSubscriptionTest extends Instrumentation {
             transport.webUrl="https://cabinet.example/auth/magic/fixture_portal_token_12345678";JSONObject nativeAccount=SubscriptionAccountClient.fetch(transport,ClientIdentity.get(),new AccountTests.Queue(new AccountTests.Fake(SubscriptionClient.metadataApiUrl(transport.url),200,metadata.toString()),new AccountTests.Fake("https://cabinet.example/api/clickhide/v1/account",200,AccountTests.account().toString())));check(nativeAccount.optString("username").equals("Provider Account"),"Native portal preserves provider username");
             PackageManager manager=getTargetContext().getPackageManager();ServiceInfo info=manager.getServiceInfo(new ComponentName(getTargetContext(),VpnTileService.class),PackageManager.GET_META_DATA);check(info.exported&&"android.permission.BIND_QUICK_SETTINGS_TILE".equals(info.permission)&&info.metaData.getBoolean("android.service.quicksettings.ACTIVE_TILE"),"Tile is system protected and uses active mode");ActivityInfo activity=manager.getActivityInfo(new ComponentName(getTargetContext(),VpnTileActivity.class),0);check(!activity.exported,"VPN consent bridge cannot be started by another app");
             TunnelService.running=false;TunnelService.busy=false;TunnelService.error="";check(VpnTileService.tileState()==Tile.STATE_INACTIVE,"Disconnected tile inactive");TunnelService.running=true;check(VpnTileService.tileState()==Tile.STATE_ACTIVE,"Connected tile active");TunnelService.busy=true;check(VpnTileService.tileState()==Tile.STATE_UNAVAILABLE,"Busy tile avoids repeated toggles");TunnelService.running=false;TunnelService.busy=false;TunnelService.error="fixture failure";check(VpnTileService.tileStatus().equals("Ошибка подключения"),"Tile reports failure without error details");TunnelService.error="";
-            open();click("Подписка");click("Выбрать подписку");String alpha="Выбрать подписку: "+a.name+" · "+SubscriptionLabels.detail(a)+" · Выбрана",beta="Выбрать подписку: "+b.name+" · "+SubscriptionLabels.detail(b);check(node(getUiAutomation().getRootInActiveWindow(),alpha)!=null&&node(getUiAutomation().getRootInActiveWindow(),beta)!=null,"Picker has two identifiable accounts and a selected mark");capture("subscriptions-picker");click(beta);check(getTargetContext().getSharedPreferences("aster",0).getString("accountSelection","").equals(b.id)&&store.selected().equals(p.id),"Account choice persists without switching VPN server");capture("subscription-selected");
-            click("Переименовать подписку");AccessibilityNodeInfo input=find("Личное название подписки");check(input!=null,"Rename input accessible");Bundle text=new Bundle();text.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"");check(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,text),"Set personal name field");idle();click("Сохранить название");check(store.subscription(b.id).name.equals(b.name),"Empty name rejected without changing stored data");input=find("Личное название подписки");check(input!=null,"Rename input remains available after validation");text.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,"Семья");check(input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,text),"Set personal name field");idle();click("Сохранить название");check(store.subscription(b.id).name.equals("Семья")&&!store.subscription(b.id).providerName,"Custom name saved separately from provider naming");
-            SubscriptionClient.Result refreshed=new SubscriptionClient.Result(Arrays.asList(Profile.parse("anytls://fixture-family@127.0.0.1:10#Family-fixture").get(0)));refreshed.title="Provider renamed";store.completeSubscription(b.id,b.requestKey(),refreshed,System.currentTimeMillis());check(store.subscription(b.id).name.equals("Семья"),"Server refresh does not overwrite personal name");
-            runOnMainSync(main::finish);main=null;idle();open();click("Подписка");check(UiReleaseTest.text(main.getWindow().getDecorView(),"Семья  ⌄")!=null,"Account selection and custom label survive full Activity restart");capture("subscription-family");
+            open();
+            check(UiReleaseTest.desc(main.getWindow().getDecorView(),"Подписка")==null
+                    &&store.selected().equals(p.id),"Removing the account tab preserves the selected VPN server");
+            store.renameSubscription(b.id,"Семья");
+            SubscriptionClient.Result refreshed=new SubscriptionClient.Result(Arrays.asList(
+                    Profile.parse("anytls://fixture-family@127.0.0.1:10#Family-fixture").get(0)));
+            refreshed.title="Provider renamed";
+            store.completeSubscription(b.id,b.requestKey(),refreshed,System.currentTimeMillis());
+            check(store.subscription(b.id).name.equals("Семья"),"Server refresh does not overwrite an existing personal name");
+            runOnMainSync(main::finish);main=null;idle();open();
+            check(UiReleaseTest.text(main.getWindow().getDecorView(),"Семья")!=null,
+                    "Home displays saved subscription names after Activity restart");
             checks.addAll(AccountTests.run(getTargetContext()));
             shell("cmd appops set app.aster.vpn ACTIVATE_VPN allow");check(VpnService.prepare(getTargetContext())==null,"Emulator fixture has VPN permission");shell("cmd statusbar add-tile app.aster.vpn/.VpnTileService");Thread.sleep(800);shell("cmd statusbar expand-settings");Thread.sleep(600);shell("cmd statusbar click-tile app.aster.vpn/.VpnTileService");await(()->TunnelService.running&&!TunnelService.busy);check(TunnelService.activeProfileId.equals(p.id),"SystemUI tile starts the selected VPN");capture("tile-connected");shell("cmd statusbar click-tile app.aster.vpn/.VpnTileService");await(()->!TunnelService.running&&!TunnelService.busy);check(TunnelService.elapsedSeconds()==0,"SystemUI tile stops VPN and resets timer");
             shell("cmd statusbar collapse");click("Настройки");check(UiReleaseTest.desc(main.getWindow().getDecorView(),"Плитка в шторке")!=null,"Settings exposes tile installation");
@@ -71,7 +79,7 @@ public final class QuickTileSubscriptionTest extends Instrumentation {
                 await(()->{
                     AccessibilityNodeInfo screen=getUiAutomation().getRootInActiveWindow();
                     return screen!=null && getTargetContext().getPackageName().contentEquals(screen.getPackageName())
-                            && node(screen,"ClickHide")!=null;
+                            && node(screen,AppInfo.DISPLAY_NAME)!=null;
                 });
                 check(!TunnelService.running,"Holding the SystemUI tile opens ClickHide Home without toggling VPN");
                 return;
@@ -86,7 +94,7 @@ public final class QuickTileSubscriptionTest extends Instrumentation {
         if (root == null) return null;
         CharSequence description = root.getContentDescription();
         if (description != null && description.toString().startsWith("ClickHide · ")) return root;
-        if ("ClickHide".contentEquals(root.getText()==null?"":root.getText())) return root;
+        if (AppInfo.DISPLAY_NAME.contentEquals(root.getText()==null?"":root.getText())) return root;
         for (int i=0;i<root.getChildCount();i++) {
             AccessibilityNodeInfo hit = quickSettingsTile(root.getChild(i));
             if (hit != null) return hit;

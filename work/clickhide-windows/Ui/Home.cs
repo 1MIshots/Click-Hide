@@ -27,13 +27,13 @@ internal sealed partial class MainWindow
         servers=new(){ItemsSource=rows,Background=Brushes.Transparent,BorderThickness=new(0),Foreground=p.Text,SelectionMode=SelectionMode.Single,Padding=new(0)};
         VirtualizingStackPanel.SetIsVirtualizing(servers,true);VirtualizingStackPanel.SetVirtualizationMode(servers,VirtualizationMode.Recycling);ScrollViewer.SetCanContentScroll(servers,true);ScrollViewer.SetHorizontalScrollBarVisibility(servers,ScrollBarVisibility.Disabled);
         servers.ItemTemplate=(DataTemplate)XamlReader.Parse("""
-<DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"><Grid MinHeight="32"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="65"/><ColumnDefinition Width="32"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Image Source="{Binding Flag}" Width="20" Height="14" Margin="0,0,9,0"><Image.Style><Style TargetType="Image"><Style.Triggers><DataTrigger Binding="{Binding Flag}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Image.Style></Image><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" FontWeight="SemiBold" FontSize="13"/><TextBlock Text="{Binding Description}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding Description}" Margin="0,3,0,0" FontSize="10" Foreground="{DynamicResource CH.Muted}"/></StackPanel><TextBlock Grid.Column="2" Text="{Binding Latency}" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{DynamicResource CH.Muted}" FontSize="11"/><Button Grid.Column="3" Content="{Binding FavoriteSymbol}" Tag="{Binding Model.Id}" ToolTip="{Binding FavoriteHint}" AutomationProperties.Name="{Binding FavoriteHint}" Padding="2" Margin="3,0,0,0" CommandParameter="favorite"/><Button Grid.Column="4" Content="{Binding ActionLabel}" Visibility="{Binding ActionVisibility}" Tag="{Binding Model.Id}" ToolTip="{Binding ActionLabel}" Padding="8,3" Margin="5,0,0,0" CommandParameter="swipe"/></Grid></DataTemplate>
+<DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"><Grid MinHeight="32"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="65"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Image Source="{Binding Flag}" Width="20" Height="14" Margin="0,0,9,0"><Image.Style><Style TargetType="Image"><Style.Triggers><DataTrigger Binding="{Binding Flag}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Image.Style></Image><StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" FontWeight="SemiBold" FontSize="13"/><DockPanel Margin="0,3,0,0"><TextBlock DockPanel.Dock="Right" Text="{Binding LoadLabel}" Visibility="{Binding LoadVisibility}" Margin="4,0,0,0" FontSize="10" ToolTip="Нагрузка по данным провайдера" Foreground="{DynamicResource CH.Muted}"/><TextBlock Text="{Binding Description}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip="{Binding Description}" FontSize="10" Foreground="{DynamicResource CH.Muted}"/></DockPanel></StackPanel><TextBlock Grid.Column="2" Text="{Binding Latency}" VerticalAlignment="Center" HorizontalAlignment="Right" Foreground="{DynamicResource CH.Muted}" FontSize="11"/><Button Grid.Column="3" Content="{Binding ActionLabel}" Visibility="{Binding ActionVisibility}" Tag="{Binding Model.Id}" ToolTip="{Binding ActionLabel}" Padding="8,3" Margin="5,0,0,0" CommandParameter="swipe"/></Grid></DataTemplate>
 """);
-        servers.AddHandler(Button.ClickEvent,new RoutedEventHandler((sender,e)=>{if(e.OriginalSource is Button b&&b.Tag is string id){Node? node=store.State.Nodes.FirstOrDefault(n=>n.Id==id);if(node!=null){if(b.CommandParameter?.ToString()=="favorite")ToggleFavorite(node);else if(b.CommandParameter?.ToString()=="swipe"){NodeRow? row=rows.FirstOrDefault(r=>r.Model.Id==node.Id);if(row?.RevealAction=="delete")RemoveLocalServer(node.Id);else Ping(new[]{node});}}e.Handled=true;}}));
+        servers.AddHandler(Button.ClickEvent,new RoutedEventHandler((sender,e)=>{if(e.OriginalSource is Button b&&b.Tag is string id){Node? node=store.State.Nodes.FirstOrDefault(n=>n.Id==id);if(node!=null){if(b.CommandParameter?.ToString()=="swipe"){NodeRow? row=rows.FirstOrDefault(r=>r.Model.Id==node.Id);if(row?.RevealAction=="delete")RemoveLocalServer(node.Id);else Ping(new[]{node});}}e.Handled=true;}}));
         servers.SelectedItem=rows.FirstOrDefault(r=>r.Model.Id==store.State.Selected);
         servers.SelectionChanged+=(_,_)=>{if(rendering||servers.SelectedItem is not NodeRow row)return;store.State.Selected=row.Model.Id;store.Save();UpdateHero();summary.Children.Remove(summaryOwner);summaryOwner=BuildSubscriptionSummary(filter);summary.Children.Insert(0,summaryOwner);if(vpn.Busy||vpn.Running&&vpn.ActiveId!=row.Model.Id)Perform(ConnectSelected);};
         AttachServerGestures();Grid.SetRow(servers,1);serverArea.Children.Add(servers);
-        catalogEmptyTitle=U.Text("",18,p.Text,true);catalogEmptyNote=U.Text("",12,p.Muted);Button reset=U.Button(store.State.Nodes.Count==0?"Добавить подписку":"Сбросить фильтры",()=>{if(store.State.Nodes.Count==0){ImportDialog();return;}catalogQuery="";store.State.FavoritesOnly=false;store.State.HomeSubscription="";store.Save();RenderPage();},p);
+        catalogEmptyTitle=U.Text("",18,p.Text,true);catalogEmptyNote=U.Text("",12,p.Muted);Button reset=U.Button(store.State.Nodes.Count==0?"Добавить подписку":"Сбросить фильтры",()=>{if(store.State.Nodes.Count==0){ImportDialog();return;}catalogQuery="";store.State.HomeSubscription="";store.Save();RenderPage();},p);
         catalogEmpty=new(){Background=p.Card,Padding=new Thickness(18),VerticalAlignment=VerticalAlignment.Top,Child=U.Stack(catalogEmptyTitle,new Border{Height=8},catalogEmptyNote,new Border{Height=10},reset)};Grid.SetRow(catalogEmpty,1);serverArea.Children.Add(catalogEmpty);
         columns.Children.Add(new Border{Background=p.Card,BorderBrush=p.Border,BorderThickness=new(1),CornerRadius=new(10),ClipToBounds=true,Child=serverArea});
 
@@ -64,10 +64,32 @@ internal sealed partial class MainWindow
             StackPanel metadata=U.Stack(U.Text(updated,10.5,p.Muted),new Border{Height=3},U.Text(sub.Traffic,11,p.Text));
             StackPanel caption=U.Stack(U.Text(SubscriptionLabels.Title(sub),12,p.Text,true),U.Text(SubscriptionLabels.Detail(sub).Replace("\n"," · "),10.5,p.Muted));
             caption.Margin=new(0,0,0,7);StackPanel content=U.Stack(caption,U.Pair(metadata,actions));
-            if(sub.Error.Length>0){U.Gap(content,7);content.Children.Add(U.Text(sub.Error,11.5,U.Brush("#ECA68E")));}
-            if(sub.Announce.Length>0)
+            WrapPanel links=new(){Margin=new(0,7,0,1)};
+            foreach(var (label,address) in new[]{
+                ("Бот","https://t.me/ClickHide_bot"),
+                ("Поддержка","https://t.me/ClickHideSupport"),
+                ("Сайт",Parser.Web(sub.WebUrl))})
             {
-                U.Gap(content,8);TextBlock message=U.Text(sub.Announce,11.5,p.Text);message.LineHeight=16;message.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;message.Tag="subscription-announcement";
+                if(address.Length==0)continue;
+                Button link=U.Button(label,()=>Perform(()=>{Open(address);return Task.CompletedTask;}),p);
+                StackPanel labelRow=new(){Orientation=Orientation.Horizontal};
+                labelRow.Children.Add(new System.Windows.Shapes.Path{
+                    Data=Geometry.Parse("M 8,1 L 13,1 L 13,6 M 13,1 L 5,9 M 6,2 L 1,2 L 1,13 L 12,13 L 12,8"),
+                    Stroke=p.Accent,StrokeThickness=1.35,Width=14,Height=14,
+                    VerticalAlignment=VerticalAlignment.Center,Margin=new(0,0,6,0)});
+                labelRow.Children.Add(U.Text(label,11,p.Text,true));
+                link.Content=labelRow;link.MinHeight=32;link.MinWidth=62;
+                link.Padding=new(10,5,10,5);link.Margin=new(0,0,6,0);
+                link.Background=p.Selected;link.BorderBrush=p.Border;link.BorderThickness=new(1);
+                System.Windows.Automation.AutomationProperties.SetName(link,label);
+                links.Children.Add(link);
+            }
+            content.Children.Add(links);
+            if(sub.Error.Length>0){U.Gap(content,7);content.Children.Add(U.Text(sub.Error,11.5,U.Brush("#ECA68E")));}
+            string announcement = sub.Announce;
+            if(announcement.Length>0)
+            {
+                U.Gap(content,8);TextBlock message=U.Text(announcement,11.5,p.Text);message.LineHeight=16;message.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;message.Tag="subscription-announcement";
                 // Auto-sized text is never clipped or wrapped in its own ScrollViewer.
                 content.Children.Add(new Border{Background=p.Field,CornerRadius=new(6),Padding=new Thickness(9,8,9,8),Child=message});
             }

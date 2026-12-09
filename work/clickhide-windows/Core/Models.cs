@@ -13,7 +13,8 @@ namespace ClickHide;
 
 internal static class Product
 {
-    public const string Version="0.4.5",Agent="ClickHide/0.4.5 (Windows)",Updates="https://updates.click-hide.ru/updates/windows/latest.json";
+    public const string DisplayName="Click";
+    public const string Version="0.4.12",Agent="ClickHide/0.4.12 (Windows)",Updates="https://updates.click-hide.ru/updates/windows/latest.json";
     public static readonly JsonSerializerOptions Json=new(){WriteIndented=true,PropertyNameCaseInsensitive=true};
     public static string Base=>AppContext.BaseDirectory;
     public static string Exe=>Environment.ProcessPath??throw new IOException("Не найден файл приложения");
@@ -74,7 +75,6 @@ internal sealed class Preferences
 }
 internal sealed class Node
 {
-    public bool Favorite{get;set;}=false;
     public string Id{get;set;}=Guid.NewGuid().ToString();public string Name{get;set;}="";public string Kind{get;set;}="";public string Host{get;set;}="";
     public string SubscriptionId{get;set;}="";public JsonObject Config{get;set;}=new();
     public string Description=>Kind=="xray"?Config.S("protocol").ToUpperInvariant()+" / "+(Config["streamSettings"]?.AsObject().S("network","tcp")??"tcp").ToUpperInvariant()+" / "+(Config["streamSettings"]?.AsObject().S("security","none")??"none").ToUpperInvariant():Kind=="tuic"?"TUIC / QUIC / TLS":Kind=="hysteria2"?"HY2 / QUIC / TLS":Kind=="anytls"?"AnyTLS / TCP / TLS":Kind=="naive"?"NaiveProxy / "+(Config.B("quic")?"QUIC":"HTTP2")+" / TLS":"Mieru / "+(Config["profiles"]?[0]?["servers"]?[0]?["portBindings"]?[0]?["protocol"]?.GetValue<string>()??"TCP");
@@ -95,7 +95,7 @@ internal sealed class Subscription
 }
 internal sealed class AppState
 {
-    public bool FavoritesOnly{get;set;}=false;public string CatalogSort{get;set;}="default";
+    public string CatalogSort{get;set;}="default";
     public Dictionary<string,long> ReminderExpiries{get;set;}=new();
     public string AccountSelection{get;set;}="";public string HomeSubscription{get;set;}="";
     public List<Node> Nodes{get;set;}=new();public List<Subscription> Subscriptions{get;set;}=new();public string Selected{get;set;}="";public Preferences Preferences{get;set;}=new();
@@ -110,7 +110,7 @@ internal sealed class Store
     public static void Atomic(string path,byte[] bytes){Directory.CreateDirectory(Path.GetDirectoryName(path)!);string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";try{File.WriteAllBytes(tmp,bytes);File.Move(tmp,path,true);}finally{if(File.Exists(tmp))File.Delete(tmp);}}
     public Subscription AddSubscription(string url){string canonical=Parser.SubscriptionKey(url);if(State.Subscriptions.Any(s=>Parser.SubscriptionKey(s.Url)==canonical))throw new Exception("Эта подписка уже добавлена");Subscription sub=new(){Url=Parser.Https(url).AbsoluteUri};State.Subscriptions.Add(sub);Save();return sub;}
     public int AddCustom(IEnumerable<Node> values){HashSet<string> known=State.Nodes.Select(x=>x.Fingerprint).ToHashSet();int count=0;foreach(Node node in values)if(known.Add(node.Fingerprint)){node.SubscriptionId="";State.Nodes.Add(node);count++;}if(count==0)throw new Exception("Эти серверы уже добавлены");SelectDefault();Save();return count;}
-    public void Apply(Subscription sub,DownloadResult result){Dictionary<string,Node> old=State.Nodes.Where(n=>n.SubscriptionId==sub.Id).GroupBy(n=>n.Fingerprint).ToDictionary(g=>g.Key,g=>g.First());List<Node> next=result.Nodes.GroupBy(n=>n.Fingerprint).Select(g=>g.First()).ToList();foreach(Node n in next){n.SubscriptionId=sub.Id;if(old.TryGetValue(n.Fingerprint,out Node? existing)){n.Id=existing.Id;n.Favorite=existing.Favorite;}else n.Favorite=false;}State.Nodes.RemoveAll(n=>n.SubscriptionId==sub.Id);State.Nodes.AddRange(next);result.Metadata(sub);if(State.Preferences.ProviderInterval&&result.RefreshHours>=0)sub.RefreshHours=result.RefreshHours;else if(sub.RefreshHours>0)sub.RefreshHours=State.Preferences.DefaultRefreshHours;sub.Updated=DateTimeOffset.UtcNow;sub.Attempt=sub.Updated;sub.Error="";SelectDefault();Save();}
+    public void Apply(Subscription sub,DownloadResult result){Dictionary<string,Node> old=State.Nodes.Where(n=>n.SubscriptionId==sub.Id).GroupBy(n=>n.Fingerprint).ToDictionary(g=>g.Key,g=>g.First());List<Node> next=result.Nodes.GroupBy(n=>n.Fingerprint).Select(g=>g.First()).ToList();foreach(Node n in next){n.SubscriptionId=sub.Id;if(old.TryGetValue(n.Fingerprint,out Node? existing))n.Id=existing.Id;}State.Nodes.RemoveAll(n=>n.SubscriptionId==sub.Id);State.Nodes.AddRange(next);result.Metadata(sub);if(State.Preferences.ProviderInterval&&result.RefreshHours>=0)sub.RefreshHours=result.RefreshHours;else if(sub.RefreshHours>0)sub.RefreshHours=State.Preferences.DefaultRefreshHours;sub.Updated=DateTimeOffset.UtcNow;sub.Attempt=sub.Updated;sub.Error="";SelectDefault();Save();}
     public void Remove(Subscription sub){State.Subscriptions.Remove(sub);if(State.AccountSelection==sub.Id)State.AccountSelection=State.Subscriptions.FirstOrDefault()?.Id??"";if(State.HomeSubscription==sub.Id)State.HomeSubscription="";State.Nodes.RemoveAll(n=>n.SubscriptionId==sub.Id);SelectDefault();Save();}
     public void RemoveNode(string id){if(State.Nodes.RemoveAll(n=>n.Id==id)==0)return;SelectDefault();Save();}
     private void SelectDefault(){if(!State.Nodes.Any(n=>n.Id==State.Selected))State.Selected=State.Nodes.FirstOrDefault()?.Id??"";}

@@ -151,8 +151,10 @@ internal static class Installer
     }
     internal static void RepairLinks(string executable,bool desktop,string previous)
     {
-        Shortcuts.Write(Shortcuts.StartPath,executable,Path.GetDirectoryName(executable)!);
-        if(desktop||File.Exists(Shortcuts.DesktopPath)&&string.Equals(Shortcuts.Target(Shortcuts.DesktopPath),previous,StringComparison.OrdinalIgnoreCase))Shortcuts.Write(Shortcuts.DesktopPath,executable,Path.GetDirectoryName(executable)!);
+        Shortcuts.UpdateStart(executable);
+        if(desktop||new[]{Shortcuts.DesktopPath,Shortcuts.LegacyDesktopPath}.Any(
+            path=>File.Exists(path)&&string.Equals(Shortcuts.Target(path),previous,StringComparison.OrdinalIgnoreCase)))
+            Shortcuts.UpdateDesktop(executable);
         using RegistryKey? run=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true);
         if(run?.GetValue("ClickHide") is string value&&value.StartsWith("\""+previous+"\"",StringComparison.OrdinalIgnoreCase))run.SetValue("ClickHide","\""+executable+"\" --background");
         Shortcuts.RegisterProtocol(executable);

@@ -34,6 +34,7 @@ final class Ui {
             case "refresh":canvas.drawArc(5,5,19,19,35,285,false,p);line(canvas,19,5,19,10);line(canvas,14,10,19,10);break;
             case "ping":canvas.drawArc(4,5,20,21,180,180,false,p);line(canvas,12,14,17,8);canvas.drawCircle(12,14,1.3f,p);break;
             case "sort":line(canvas,4,6,20,6);line(canvas,4,12,16,12);line(canvas,4,18,12,18);break;
+            case "external":line(canvas,14,4,20,4);line(canvas,20,4,20,10);line(canvas,20,4,10,14);line(canvas,10,5,5,5);line(canvas,5,5,5,20);line(canvas,5,20,19,20);line(canvas,19,20,19,14);break;
             case "chevron-down":line(canvas,5,9,12,16);line(canvas,12,16,19,9);break;
             case "more":p.setStyle(Paint.Style.FILL);for(int x:new int[]{5,12,19})canvas.drawCircle(x,12,1.5f,p);break;
             case "home":line(canvas,3,11,12,4);line(canvas,12,4,21,11);line(canvas,5,10,5,20);line(canvas,19,10,19,20);line(canvas,5,20,10,20);line(canvas,14,20,19,20);line(canvas,10,20,10,14);line(canvas,14,20,14,14);line(canvas,10,14,14,14);break;
