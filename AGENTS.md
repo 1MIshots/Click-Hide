@@ -10,6 +10,12 @@
 - Preserve the existing Android APK signing certificate and Windows update-feed
   signing key. Never include private keys, user subscriptions, real device HWIDs,
   portal credentials or private server topology in public packages.
+- For Android RU manifests from 0.12.14 onward, use
+  `work/aster/distribution/ru-updates/sign-android-manifest.ps1` in the signing
+  Windows account. Its DPAPI key lives in
+  `%LOCALAPPDATA%/ClickHide/ManifestSigning/android-manifest-p256.dpapi`.
+  The previous public key is for verifying the currently deployed feed during
+  publication. Android trusts the new public key for incoming updates.
 - Prepare a combined server bundle for shared releases, with explicit platform
   selection. Android stays on `/updates/latest.json`; Windows stays on
   `/updates/windows/latest.json`. Upload and verify payloads before committing

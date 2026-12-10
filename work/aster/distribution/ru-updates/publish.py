@@ -14,17 +14,20 @@ def inside(name):
  p=(HERE/name).resolve()
  if not p.is_relative_to(HERE) or not p.is_file():raise RuntimeError('Missing or invalid bundle file: '+name)
  return p
+class InvalidSignature(RuntimeError):
+ pass
 def signed(raw,platform="windows-x64",public_key="update-public.pem"):
  envelope=json.loads(raw);payload=base64.b64decode(envelope['payload'],validate=True);signature=base64.b64decode(envelope['signature'],validate=True)
  with tempfile.TemporaryDirectory() as d:
   p=Path(d);(p/'payload').write_bytes(payload);(p/'signature').write_bytes(signature)
-  command('openssl','dgst','-sha256','-verify',str(inside(public_key)),'-signature',str(p/'signature'),str(p/'payload'))
+  verify=command('openssl','dgst','-sha256','-verify',str(inside(public_key)),'-signature',str(p/'signature'),str(p/'payload'),check=False)
+  if verify.returncode:raise InvalidSignature((verify.stderr or verify.stdout or 'Invalid release signature')[-1600:])
  value=json.loads(payload)
  if value.get('schema')!=1 or value.get('platform')!=platform:raise RuntimeError('Invalid signed release platform')
  return value
-def android_signed(raw):
+def android_signed(raw,public_key='android-update-public.pem'):
  envelope=json.loads(raw)
- value=signed(raw,'android-arm64','android-update-public.pem')
+ value=signed(raw,'android-arm64',public_key)
  for field in ('versionCode','versionName','apkUrl','sha256','size','minSdk','notes'):
   if field not in value or type(envelope.get(field)) is not type(value[field]) or envelope[field]!=value[field]:
    raise RuntimeError('Unsigned Android compatibility fields differ from the signature')
@@ -62,7 +65,14 @@ def preflight(legacy=False,fetch_missing=False,platform_selection='all'):
 def newer(raw,platform,code,sha):
  if not raw:return
  data=signed(raw) if platform=='windows' else json.loads(raw)
- if platform=='android' and ('payload' in data or 'signature' in data):data=android_signed(raw)
+ if platform=='android' and ('payload' in data or 'signature' in data):
+  try:
+   data=android_signed(raw)
+  except InvalidSignature:
+   # The retired key authenticates only the installed feed for the downgrade check.
+   previous='android-previous-update-public.pem'
+   if not (HERE/previous).is_file():raise
+   data=android_signed(raw,previous)
  current=data['build' if platform=='windows' else 'versionCode']
  if current>code or current==code and data['sha256'].lower()!=sha.lower():raise RuntimeError('Refusing a downgrade or modified existing build')
 def atomic_copy(src,dst):

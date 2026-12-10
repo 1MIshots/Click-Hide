@@ -73,6 +73,24 @@ public final class UpdateRecoveryTest extends Instrumentation {
                     url->new FeatureTests.FakeConnection(url,production,null));
             check(real.versionCode==AppUpdates.installedCode(c),"Production pin accepts the release package manifest");
         }
+        File previous=new File(c.getExternalFilesDir("qa"),"previous-signed-android-release.json");
+        if(previous.isFile()&&production.isFile()){
+            String retired=java.nio.file.Files.readString(previous.toPath());
+            reject(()->AppUpdates.parseSigned(retired,UpdateManifest.TRUSTED_KEY),"Incoming releases signed with the retired key are rejected");
+            p.edit().putString("release",retired).putLong("lastCheck",System.currentTimeMillis()).remove("error").commit();
+            check(AppUpdates.cached(c)==null,"The old cached signature is ignored after an APK upgrade");
+            AppUpdates.Release current=AppUpdates.check(c,true,AppUpdates.OPEN_INTERVAL,
+                    url->new FeatureTests.FakeConnection(url,production,null));
+            check(AppUpdates.cached(c).versionCode==current.versionCode&&!AppUpdates.available(c,current),
+                    "The updater replaces the retired signature and recognizes the installed version");
+            File next=new File(c.getExternalFilesDir("qa"),"future-signed-android-release.json");
+            if(next.isFile()){
+                AppUpdates.Release future=AppUpdates.check(c,true,AppUpdates.OPEN_INTERVAL,
+                        url->new FeatureTests.FakeConnection(url,next,null));
+                check(AppUpdates.available(c,future)&&AppUpdates.cached(c).versionCode==future.versionCode,
+                        "A later version signed by the new key is offered by the in-app updater");
+            }
+        }
         result.putString("stream",String.join("\n",checks)+"\nPASSED "+checks.size()+" update recovery checks\n");
     }catch(Throwable failure){result.putString("stream",String.join("\n",checks)+"\nFAILED "+failure+"\n");}finally{json.delete();SharedPreferences.Editor edit=p.edit().clear();for(Map.Entry<String,?> v:before.entrySet()){Object value=v.getValue();if(value instanceof String)edit.putString(v.getKey(),(String)value);else if(value instanceof Long)edit.putLong(v.getKey(),(Long)value);else if(value instanceof Integer)edit.putInt(v.getKey(),(Integer)value);else if(value instanceof Boolean)edit.putBoolean(v.getKey(),(Boolean)value);else if(value instanceof Float)edit.putFloat(v.getKey(),(Float)value);}edit.commit();}finish(result.getString("stream","").contains("FAILED")?1:-1,result);}
 }

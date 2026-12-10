@@ -16,7 +16,7 @@ final class UpdateManifest {
     static final int MAX_ENVELOPE = 128 * 1024;
     private static final int MAX_PAYLOAD = 64 * 1024;
     private static final String PUBLIC_KEY =
-            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEysuGg8+Tfjx6VCi1lqFAh/S9+XbEmzsmzcBcDf4XicDh2XaORMTmbt32zmLHcTy2cM2JBja2onGHaRpd4o5acg==";
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJzn+E1iVfNWoCf+b/jGG4OoZ28bdG1YNjImYh8WYPtLXRIy2y26qLnflLNJhUvfHCA45mtkQQFRfW0WWtv7Dxg==";
     static final PublicKey TRUSTED_KEY = trustedKey();
 
     private UpdateManifest() {}
