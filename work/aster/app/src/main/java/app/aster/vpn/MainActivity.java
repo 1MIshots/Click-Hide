@@ -440,13 +440,13 @@ public final class MainActivity extends Activity {
         }).render();
     }
     private String latency(String id){return PingResult.label(latencies.get(id),viewSettings.pingDisplay);}
-    private void paintLatency(TextView view,String id){Long value=latencies.get(id);view.setText(latency(id));view.setTextColor(value==null||value==-2||viewSettings.pingDisplay.equals("time")?MUTED:value<0?0xffef9090:0xff58d28d);view.setTooltipText(PingResult.description(value));}
+    private void paintLatency(TextView view,String id){Long value=latencies.get(id);view.setVisibility(value==null?View.GONE:View.VISIBLE);view.setText(latency(id));view.setTextColor(value==null||value==-2||viewSettings.pingDisplay.equals("time")?MUTED:value<0?0xffef9090:0xff58d28d);view.setTooltipText(PingResult.description(value));}
     private void pingAll(){lastPingAt=SystemClock.elapsedRealtime();pingProfiles(new ArrayList<>(profiles));}
     private void pingSubscription(Subscription subscription){List<Profile> nodes=new ArrayList<>();for(Profile p:profiles)if(p.subscriptionId.equals(subscription.id))nodes.add(p);if(nodes.isEmpty()){toast("В подписке ещё нет серверов");return;}pingProfiles(nodes);}
     private void pingProfiles(List<Profile> snapshot){
         if(!StoreConsent.require(this,()->pingProfiles(snapshot)))return;
         AppSettings preferences=AppSettings.load(this);TunnelService.log("Пинг: "+(preferences.pingMethod.equals("head")?"Proxy HEAD":preferences.pingMethod.equals("http")?"Proxy GET":"TCP, UDP-профили через GET")+" · "+snapshot.size()+" серверов · TCP "+preferences.pingTimeout+" мс · Proxy "+preferences.proxyPingTimeout+" мс");final int generation=pingGeneration;List<Profile> http=new ArrayList<>(),tcp=new ArrayList<>();final SocksHttp.Cancellation cancellation=pingCancellation;
-        pingTasks.removeIf(Future::isDone);for(Profile p:snapshot){if(!pendingPingIds.add(p.id))continue;latencies.put(p.id,-2L);TextView view=pingViews.get(p.id);if(view!=null)view.setText("…");if(LatencyProbe.usesHttp(p,preferences))http.add(p);else tcp.add(p);}
+        pingTasks.removeIf(Future::isDone);for(Profile p:snapshot){if(!pendingPingIds.add(p.id))continue;latencies.put(p.id,-2L);TextView view=pingViews.get(p.id);if(view!=null)paintLatency(view,p.id);if(LatencyProbe.usesHttp(p,preferences))http.add(p);else tcp.add(p);}
         pingTasks.addAll(TcpProbes.submit(pingWorkers,tcp,preferences,cancellation,(id,value)->pingResult(id,value,generation)));
         if(!http.isEmpty())pingTasks.add(pingWorkers.submit(()->HttpProbeClient.measureMany(getApplicationContext(),http,preferences,(id,value)->pingResult(id,value,generation))));updatePingButtons();
     }

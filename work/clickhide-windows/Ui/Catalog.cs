@@ -35,7 +35,7 @@ internal sealed partial class MainWindow
                 Node node=values[i];NodeRow? row=rows.FirstOrDefault(r=>ReferenceEquals(r.Model,node));
                 if(row==null){Subscription? owner=store.State.Subscriptions.FirstOrDefault(s=>s.Id==node.SubscriptionId);row=new(node,store.State.Subscriptions.Count>1&&store.State.HomeSubscription.Length==0&&owner!=null?SubscriptionLabels.Title(owner):"");rows.Insert(i,row);}
                 else{int from=rows.IndexOf(row);if(from!=i)rows.Move(from,i);}
-                long? delay=Latency(node);row.Latency=pendingProbeKeys.Contains(ProbeKey(node))?"…":delay.HasValue?PingResult.Format(delay.Value,store.State.Preferences.PingDisplay):"—";
+                long? delay=Latency(node);row.Latency=pendingProbeKeys.Contains(ProbeKey(node))?"…":delay.HasValue?PingResult.Format(delay.Value,store.State.Preferences.PingDisplay):"";
             }
             while(rows.Count>values.Count)rows.RemoveAt(rows.Count-1);
             servers.SelectedItem=rows.FirstOrDefault(r=>r.Model.Id==store.State.Selected);

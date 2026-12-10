@@ -43,9 +43,12 @@ internal sealed partial class MainWindow
         if(key=="apps"){
             Group("Маршруты программ");CheckBox active=Toggle("Включить правила по программам",draft.AppRouting);Choice("Для остальных программ",draft.DefaultAppRoute,new[]{("vpn","Через VPN с правилами сайтов"),("direct","Напрямую")},v=>draft.DefaultAppRoute=v);
             Note("Оба списка работают одновременно в TUN. Каждая программа может быть только в одном списке. Правило для EXE имеет приоритет над правилами сайтов. Переподключитесь для применения. Адаптер VPN остаётся видимым в Windows.");
-            Group("Напрямую");TextBox direct=Field("Напрямую · полные пути EXE",string.Join("\n",draft.DirectApps),true);Add(U.Button("Добавить EXE в «Напрямую»",()=>{OpenFileDialog f=new(){Filter="Программа|*.exe"};if(f.ShowDialog(this)==true)direct.Text+=(direct.Text.Length>0?"\n":"")+f.FileName;},p));
-            Group("● Через VPN");TextBox tunnel=Field("Через VPN · полные пути EXE",string.Join("\n",draft.VpnApps),true);Add(U.Button("Добавить EXE в «Через VPN»",()=>{OpenFileDialog f=new(){Filter="Программа|*.exe"};if(f.ShowDialog(this)==true)tunnel.Text+=(tunnel.Text.Length>0?"\n":"")+f.FileName;},p));
-            commit=()=>{draft.AppRouting=active.IsChecked==true;draft.DirectApps=AppRules.Parse(direct.Text);draft.VpnApps=AppRules.Parse(tunnel.Text);};
+            Group("Напрямую");StackPanel direct=new();Add(direct);
+            Group("Через VPN");StackPanel tunnel=new();Add(tunnel);
+            Action? renderTunnel=null;
+            Action renderDirect=ProgramRoutes(direct,draft.DirectApps,draft.VpnApps,active,"Выбрать программы напрямую",()=>renderTunnel?.Invoke());
+            renderTunnel=ProgramRoutes(tunnel,draft.VpnApps,draft.DirectApps,active,"Выбрать программы через VPN",renderDirect);
+            commit=()=>draft.AppRouting=active.IsChecked==true;
         }
         if(key=="connection")
         {
@@ -68,7 +71,7 @@ internal sealed partial class MainWindow
         {
             Group("Способ проверки");Choice("Тип пинга",draft.PingType,new[]{("GET","Proxy GET"),("HEAD","Proxy HEAD"),("TCP","TCP-подключение")},v=>draft.PingType=v);TextBox tcp=Field("Таймаут TCP · 500–10000 мс",draft.PingTimeout.ToString());
             Group("Проверка через прокси");TextBlock timeout=U.Text("Таймаут Proxy: "+draft.ProxyPingTimeout/1000+" с",14,p.Text,true);Slider slider=new(){Minimum=5,Maximum=15,Value=draft.ProxyPingTimeout/1000.0,TickFrequency=1,IsSnapToTickEnabled=true,Margin=new(0,12,0,4)};slider.ValueChanged+=(_,_)=>timeout.Text="Таймаут Proxy: "+(int)slider.Value+" с";System.Windows.Automation.AutomationProperties.SetName(slider,"Таймаут прокси-пинга");Add(U.Stack(timeout,slider));TextBox url=Field("URL теста · HTTP или HTTPS",draft.PingUrl);
-            Note("GET и HEAD проверяют ответ сайта через выбранный профиль. HEAD загружает только заголовки. HY2, TUIC, Mieru и QUIC используют Proxy GET вместо TCP. HTTP не шифрует запрос к сайту проверки; для него выбирайте HTTPS.");
+            Note("GET и HEAD измеряют время ответа HTTP через установленный канал. HY2, TUIC, Mieru и QUIC используют Proxy GET вместо TCP. Для шифрования запроса укажите HTTPS.");
             Group("Результат");Choice("Отображение в списке серверов",draft.PingDisplay,new[]{("time","Время"),("status","Доступность"),("both","Время и статус")},v=>draft.PingDisplay=v);commit=()=>{draft.PingTimeout=int.Parse(tcp.Text);draft.ProxyPingTimeout=(int)slider.Value*1000;draft.PingUrl=url.Text.Trim();};
         }
         if(key=="behavior")

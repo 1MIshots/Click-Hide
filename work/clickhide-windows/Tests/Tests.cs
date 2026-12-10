@@ -99,7 +99,7 @@ internal static partial class Tests
     }
     static void Preview()
     {
-        _=new Application();string folder=Path.Combine(Root,"preview-store");Directory.CreateDirectory(folder);Store store=new(folder);
+        _=new Application();string folder=Path.Combine(Root,"preview-store-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);Store store=new(folder);
         store.State.Nodes.Clear();store.State.Subscriptions.Clear();Subscription sub=new(){Id="demo",Url="https://provider.example/sub/demo",WebUrl="https://www.click-hide.ru/auth/magic/synthetic-desktop-token-1?from=app",Updated=DateTimeOffset.Now,Download=4237860123,Total=0,Announce="ЕСЛИ ПОДПИСКА НЕ РАБОТАЕТ — НАЖМИТЕ «⟳»\nПО КНОПКЕ \"i\" СЛЕВА ОТ ТРАФИКА, МОЖНО ПРОДЛИТЬ ПОДПИСКУ БЕЗ ВХОДА В ТЕЛЕГРАМ/САЙТ!\nНОЧЬЮ С 00:30–1:00 БУДУТ ТЕХНИЧЕСКИЕ РАБОТЫ ПО УЛУЧШЕНИЮ СЕРВИСА!!"};
         sub.Account=JsonNode.Parse("""{"expiresAt":1835600000,"daysLeft":184,"deviceCount":2,"deviceLimit":4,"devices":[{"name":"Этот компьютер","model":"Windows PC","os":"Windows","current":true},{"name":"Мой телефон","model":"Android","os":"Android"}],"plans":[{"id":1,"days":30,"price":349,"currency":"RUB","deviceLimit":4}],"nativeReady":false}""")!.AsObject();
         store.State.Subscriptions.Add(sub);string[] names={"[WI-FI] 🇩🇪 Германия / Основной","[WI-FI] 🇩🇪 Германия / Альтернативный","[WI-FI] 🇩🇪 Германия / Экспресс","[WI-FI] 🇳🇱 Нидерланды / Основной","[WI-FI] 🇳🇱 Нидерланды / Альтернативный","[WI-FI] 🇳🇱 Нидерланды / Экспресс","[LTE] 🇷🇺 Россия 4G"};

@@ -21,7 +21,7 @@ internal sealed class NodeRow:INotifyPropertyChanged
     private string revealAction="";public string RevealAction{get=>revealAction;set{revealAction=value;PropertyChanged?.Invoke(this,new(nameof(ActionLabel)));PropertyChanged?.Invoke(this,new(nameof(ActionVisibility)));}}public string ActionLabel=>revealAction=="delete"?"Удалить":"Пинг";public Visibility ActionVisibility=>revealAction.Length==0?Visibility.Collapsed:Visibility.Visible;
     public Node Model{get;}public string Name=>U.WithoutFlag(ServerPresentation.Title(Model.Name));
     public string LoadLabel=>ServerPresentation.Load(Model.Name) is int load?load+"%":"";
-    public Visibility LoadVisibility=>LoadLabel.Length>0?Visibility.Visible:Visibility.Collapsed;public ImageSource? Flag=>U.Flag(Model.Name);private readonly string owner;public string Description=>Model.Description+(owner.Length>0?" · "+owner:"");private string latency="—";public string Latency{get=>latency;set{latency=value;PropertyChanged?.Invoke(this,new(nameof(Latency)));}}
+    public Visibility LoadVisibility=>LoadLabel.Length>0?Visibility.Visible:Visibility.Collapsed;public ImageSource? Flag=>U.Flag(Model.Name);private readonly string owner;public string Description=>Model.Description+(owner.Length>0?" · "+owner:"");private string latency="";public Visibility LatencyVisibility=>latency.Length==0?Visibility.Collapsed:Visibility.Visible;public string Latency{get=>latency;set{if(latency==value)return;latency=value;PropertyChanged?.Invoke(this,new(nameof(Latency)));PropertyChanged?.Invoke(this,new(nameof(LatencyVisibility)));}}
     public NodeRow(Node model,string owner=""){Model=model;this.owner=owner;}public event PropertyChangedEventHandler? PropertyChanged;
 }
 internal sealed partial class MainWindow:Window

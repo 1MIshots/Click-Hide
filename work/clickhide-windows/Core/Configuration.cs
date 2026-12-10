@@ -77,10 +77,19 @@ internal static class Configuration
         }
 
         JsonObject route=new(){["auto_detect_interface"]=true,["default_domain_resolver"]="bootstrap",["rules"]=routeRules,["final"]="proxy"};
-        if(!probe&&tun&&settings.AppRouting){foreach(var entry in new[]{(settings.DirectApps,"direct"),(settings.VpnApps,"proxy")})if(entry.Item1.Count>0)routeRules.Add(new JsonObject{["process_path"]=Array(entry.Item1.ToArray()),["action"]="route",["outbound"]=entry.Item2});if(settings.DefaultAppRoute=="direct")route["final"]="direct";}
+        bool appRouting=!probe&&tun&&settings.AppRouting;
+        var appRules=appRouting?new[]{
+            (Paths:AppRules.Executables(settings.DirectApps,settings.VpnApps),Outbound:"direct",Dns:"bootstrap"),
+            (Paths:AppRules.Executables(settings.VpnApps,settings.DirectApps),Outbound:"proxy",Dns:"remote")
+        }:null;
+        if(appRules!=null){
+            foreach(var entry in appRules)if(entry.Paths.Length>0)routeRules.Add(new JsonObject{
+                ["process_path_regex"]=Array(entry.Paths.Select(AppRules.MatchPath).ToArray()),["action"]="route",["outbound"]=entry.Outbound});
+            if(settings.DefaultAppRoute=="direct")route["final"]="direct";
+        }
         bool ru=!probe&&settings.RuDirect&&File.Exists(Path.Combine(rulesRoot,"geoip-ru.srs"))&&File.Exists(Path.Combine(rulesRoot,"geosite-category-ru.srs"));
         if(ru){string[] domains=new[]{"ru","xn--p1ai"}.Concat(settings.Domains()).Distinct().ToArray();routeRules.Add(new JsonObject{["domain_suffix"]=Array(domains),["action"]="route",["outbound"]="direct"});routeRules.Add(new JsonObject{["rule_set"]=Array("geosite-category-ru","geoip-ru"),["action"]="route",["outbound"]="direct"});route["rule_set"]=new JsonArray(new JsonObject{["type"]="local",["tag"]="geoip-ru",["format"]="binary",["path"]=Path.Combine(rulesRoot,"geoip-ru.srs")},new JsonObject{["type"]="local",["tag"]="geosite-category-ru",["format"]="binary",["path"]=Path.Combine(rulesRoot,"geosite-category-ru.srs")});dns["servers"]!.AsArray().Add(DirectDns("ru-dns","77.88.8.8","common.dot.dns.yandex.net"));dns["rules"]=new JsonArray(new JsonObject{["domain_suffix"]=Array(domains),["action"]="route",["server"]="ru-dns"},new JsonObject{["rule_set"]=Array("geosite-category-ru"),["action"]="route",["server"]="ru-dns"});}
-        if(!probe&&tun&&settings.AppRouting){JsonArray list=new();foreach(var entry in new[]{(settings.DirectApps,"bootstrap"),(settings.VpnApps,"remote")})if(entry.Item1.Count>0)list.Add(new JsonObject{["process_path"]=Array(entry.Item1.ToArray()),["action"]="route",["server"]=entry.Item2});if(dns["rules"] is JsonArray oldRules)foreach(JsonNode? rule in oldRules)list.Add(rule?.DeepClone());dns["rules"]=list;if(settings.DefaultAppRoute=="direct")dns["final"]="bootstrap";}
+        if(appRules!=null){JsonArray list=new();foreach(var entry in appRules)if(entry.Paths.Length>0)list.Add(new JsonObject{["process_path_regex"]=Array(entry.Paths.Select(AppRules.MatchPath).ToArray()),["action"]="route",["server"]=entry.Dns});if(dns["rules"] is JsonArray oldRules)foreach(JsonNode? rule in oldRules)list.Add(rule?.DeepClone());dns["rules"]=list;if(settings.DefaultAppRoute=="direct")dns["final"]="bootstrap";}
         if(!probe&&settings.LanDirect)routeRules.Add(new JsonObject{["ip_is_private"]=true,["action"]="route",["outbound"]="direct"});
         JsonArray inbounds=new();if(tun){JsonArray addresses=Array("172.31.255.1/30","fdfe:dcba:9876::1/126");inbounds.Add(new JsonObject{["type"]="tun",["tag"]="tun-in",["interface_name"]="ClickHide",["address"]=addresses,["mtu"]=settings.Mtu,["auto_route"]=true,["strict_route"]=true,["stack"]=settings.Stack});}
         if(probe||!tun||settings.ProxyEnabled)inbounds.Add(new JsonObject{["type"]="mixed",["tag"]="local",["listen"]="127.0.0.1",["listen_port"]=listen,["users"]=new JsonArray(new JsonObject{["username"]=user,["password"]=password})});

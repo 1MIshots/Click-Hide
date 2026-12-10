@@ -43,7 +43,8 @@ internal sealed class NativeSession:IAsyncDisposable
             inbound["interface_name"]=tunInterface="ClickHide-"+Guid.NewGuid().ToString("N")[..8];
             if(isolatedTun){inbound["auto_route"]=false;inbound["strict_route"]=false;inbound["address"]=new JsonArray("198.19.255.1/30");}
         }
-        preparedConfig=files.Write("sing-box.json",config.ToJsonString());await Command("sing-box.exe",new[]{"check","-c",preparedConfig},null,cancellation);
+        preparedConfig=files.Write("sing-box.json",config.ToJsonString());
+        if(!probe)await Command("sing-box.exe",new[]{"check","-c",preparedConfig},null,cancellation);
         preparedNode=n;preparedSettings=settings;preparedProbe=probe;
     }
     public async Task StartPreparedAsync(CancellationToken cancellation)
@@ -91,7 +92,8 @@ internal sealed class NativeSession:IAsyncDisposable
     private async Task<string> Command(string exe,string[] args,Dictionary<string,string>? env,CancellationToken cancel){NativeChild child=group.Start(Path.Combine(files.Vendor,exe),args,files.Vendor,env);StringBuilder output=new();Task read=Drain(child.Output,line=>{if(output.Length<2*1024*1024)output.AppendLine(line);});using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel);timeout.CancelAfter(15000);await child.Process.WaitForExitAsync(timeout.Token);await read;if(child.Process.ExitCode!=0)throw new Exception("Ядро отклонило конфигурацию: "+Redact(output.ToString()[..Math.Min(output.Length,1000)]));return output.ToString();}
     private async Task Ready(NativeChild child,int port,CancellationToken token)
     {
-        for(int i=0;i<200;i++)
+        int poll=preparedProbe?25:80;
+        for(int i=0;i<16000/poll;i++)
         {
             token.ThrowIfCancellationRequested();
             if(!child.Alive){await startup[child].Read.WaitAsync(TimeSpan.FromSeconds(2),token);throw new IOException(Failure(child,startup[child]));}
@@ -100,11 +102,11 @@ internal sealed class NativeSession:IAsyncDisposable
                 using TcpClient client=new();
                 if(port>0)await client.ConnectAsync(IPAddress.Loopback,port,token);
                 else if(!System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n=>n.Name.Equals(tunInterface,StringComparison.OrdinalIgnoreCase)&&n.GetIPProperties().UnicastAddresses.Any(a=>a.Address.AddressFamily==AddressFamily.InterNetwork))){await Task.Delay(80,token);continue;}
-                await Task.Delay(150,token);
+                if(!preparedProbe)await Task.Delay(150,token);
                 if(!child.Alive){await startup[child].Read.WaitAsync(TimeSpan.FromSeconds(2),token);throw new IOException(Failure(child,startup[child]));}
                 return;
             }
-            catch(SocketException){await Task.Delay(80,token);}
+            catch(SocketException){await Task.Delay(poll,token);}
         }
         throw new IOException(startup[child].Exe+" не открыл локальный порт. "+startup[child].Tail());
     }
