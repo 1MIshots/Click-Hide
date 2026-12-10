@@ -54,12 +54,12 @@ internal sealed partial class MainWindow:Window
             if(vpn.Busy)Motion.Breathe(connectionState,true);
             else if(changed){Motion.Breathe(connectionState,false);Motion.Changed(connectionState);}
         }
-        connectionState.Text=vpn.Busy?(vpn.Running?"Меняем сервер…":"Подключаем…"):vpn.Running?(vpn.ProxyOnly?"Прокси включён":"VPN включён"):"Отключено";connectionState.Foreground=vpn.Running?p.Accent:p.Text;TimeSpan elapsed=vpn.Running?DateTimeOffset.UtcNow-vpn.Since:TimeSpan.Zero;timerText.Text=$"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";string name=vpn.Busy?activeTitle:vpn.Running?(store.State.Nodes.FirstOrDefault(n=>n.Id==vpn.ActiveId)?.Name??vpn.ActiveName):Selected()?.Name??"Добавьте подписку или выберите сервер";if(serverCaption!=null)serverCaption.Text=vpn.Busy?"ПОДКЛЮЧАЕМ СЕРВЕР":vpn.Running?"АКТИВНЫЙ СЕРВЕР":"ВЫБРАННЫЙ СЕРВЕР";activeName.Text=U.WithoutFlag(name);activeFlag.Source=U.Flag(name);activeFlag.Visibility=activeFlag.Source==null?Visibility.Collapsed:Visibility.Visible;timerText.Foreground=vpn.Running?p.Accent:p.Muted;connectionCard.BorderBrush=vpn.Running?p.Accent:p.Border;if(policyCaption!=null)policyCaption.Text=vpn.Running?"СЛЕДУЮЩЕЕ ПОДКЛЮЧЕНИЕ":"ПРИ ПОДКЛЮЧЕНИИ";activeName.Foreground=vpn.Running?p.Text:p.Muted;connectButton.Content=vpn.Busy?"Подождите…":vpn.Running?(vpn.ProxyOnly?"Выключить прокси":"Выключить VPN"):(store.State.Preferences.TunnelMode=="proxy"?"Включить прокси":"Включить VPN");connectButton.IsEnabled=!vpn.Busy;proxyButton.Visibility=vpn.Running&&vpn.ProxyPort>0?Visibility.Visible:Visibility.Collapsed;memoryLabel.Text=store.State.Preferences.MemoryMonitor?"ОЗУ ≈ "+Product.Bytes(Process.GetCurrentProcess().WorkingSet64+vpn.NativeMemory+Probe.Memory)+" · приложение и ядра":"";if(tray!=null){string tip=vpn.Running?(vpn.ProxyOnly?"Click · Прокси включён":"Click · VPN включён"):"Click · Отключено";if(tray.Text!=tip)tray.Text=tip;}}
+        connectionState.Text=vpn.Busy?(vpn.Running?"Меняем сервер…":"Подключаем…"):vpn.Running?(vpn.ProxyOnly?"Прокси включён":"VPN включён"):"Отключено";connectionState.Foreground=vpn.Running?p.Accent:p.Text;TimeSpan elapsed=vpn.Running?DateTimeOffset.UtcNow-vpn.Since:TimeSpan.Zero;timerText.Text=$"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";string name=vpn.Busy?activeTitle:vpn.Running?(store.State.Nodes.FirstOrDefault(n=>n.Id==vpn.ActiveId)?.Name??vpn.ActiveName):Selected()?.Name??"Добавьте подписку или выберите сервер";if(serverCaption!=null)serverCaption.Text=vpn.Busy?"ПОДКЛЮЧАЕМ СЕРВЕР":vpn.Running?"АКТИВНЫЙ СЕРВЕР":"ВЫБРАННЫЙ СЕРВЕР";activeName.Text=U.WithoutFlag(name);activeFlag.Source=U.Flag(name);activeFlag.Visibility=activeFlag.Source==null?Visibility.Collapsed:Visibility.Visible;timerText.Foreground=vpn.Running?p.Accent:p.Muted;connectionCard.BorderBrush=vpn.Running?p.Accent:p.Border;if(policyCaption!=null)policyCaption.Text=vpn.Running?"СЛЕДУЮЩЕЕ ПОДКЛЮЧЕНИЕ":"ПРИ ПОДКЛЮЧЕНИИ";activeName.Foreground=vpn.Running?p.Text:p.Muted;connectButton.Content=vpn.Busy?"Подождите…":vpn.Running?(vpn.ProxyOnly?"Выключить прокси":"Выключить VPN"):(store.State.Preferences.TunnelMode=="proxy"?"Включить прокси":"Включить VPN");if(recoveryPending&&!vpn.Running&&!vpn.Busy)connectButton.Content="Отменить переподключение";connectButton.IsEnabled=!vpn.Busy;proxyButton.Visibility=vpn.Running&&vpn.ProxyPort>0?Visibility.Visible:Visibility.Collapsed;memoryLabel.Text=store.State.Preferences.MemoryMonitor?"ОЗУ ≈ "+Product.Bytes(Process.GetCurrentProcess().WorkingSet64+vpn.NativeMemory+Probe.Memory)+" · приложение и ядра":"";if(tray!=null){string tip=vpn.Running?(vpn.ProxyOnly?"Click · Прокси включён":"Click · VPN включён"):"Click · Отключено";if(tray.Text!=tip)tray.Text=tip;}}
     private void UpdateTicker(){bool needed=!preview&&IsVisible&&WindowState!=WindowState.Minimized&&page==0&&details.Count==0&&(vpn.Running||store.State.Preferences.MemoryMonitor||pingResults.Count>0);if(needed&&!ticker.IsEnabled)ticker.Start();else if(!needed)ticker.Stop();}
     private LatestServerSelection? connectionQueue;
     private async Task ConnectSelected()
     {
-        if(preview)return;Node chosen=Selected()??throw new Exception("Сначала добавьте подписку и выберите сервер");CancelPings();
+        if(preview)return;Node chosen=Selected()??throw new Exception("Сначала добавьте подписку и выберите сервер");CancelPings();CancelRecovery();
         connectionQueue??=new LatestServerSelection(async node=>
         {
             if(closed)throw new OperationCanceledException();
@@ -68,9 +68,23 @@ internal sealed partial class MainWindow:Window
             PlanRefresh();
             if(store.State.Preferences.RefreshOnLaunch)Perform(RefreshDue);
         },error=>Log("Ошибка промежуточного подключения: "+error.Message));
-        await connectionQueue.Request(chosen);
+        Subscription? sub=store.State.Subscriptions.FirstOrDefault(item=>item.Id==chosen.SubscriptionId);
+        if(sub==null){await connectionQueue.Request(chosen);return;}
+        var request=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        recovery=request;
+        Task connect=connectionQueue.Request(chosen);
+        Task<bool>? initialRefresh=CanCheck(sub)&&store.State.Preferences.RefreshOnLaunch
+            &&DateTimeOffset.UtcNow-sub.Attempt>=TimeSpan.FromMinutes(1)?RefreshForRecovery(sub):null;
+        try{await connect;while(vpn.Busy)await Task.Delay(50,request.Token);}
+        catch(Exception error){if(!request.IsCancellationRequested){Hint(NativeSession.Redact(error.Message),true);Log("Ошибка: "+error.Message);}}
+        if(request.IsCancellationRequested){
+            if(initialRefresh!=null)try{await initialRefresh;}catch(SubscriptionDenied){}
+            request.Dispose();
+            return;
+        }
+        _=WatchSubscription(chosen,sub,initialRefresh,vpn.Running&&vpn.ActiveId==chosen.Id,request);
     }
-    private async Task Disconnect(){connectionQueue?.Clear();await vpn.Stop();}
+    private async Task Disconnect(){CancelRecovery();connectionQueue?.Clear();await vpn.Stop();}
     private void Perform(Func<Task> action)=>_=PerformAsync(action);
     private async Task PerformAsync(Func<Task> action){try{await action();}catch(OperationCanceledException){}catch(Exception error){Hint(NativeSession.Redact(error.Message),true);Log("Ошибка: "+error.Message);}}
     private void Hint(string message,bool error=false){if(closed)return;hint.Text=message;if(error&&details.LastOrDefault()?.Key is Sheet detail)detail.Error(message);hint.Foreground=error?U.Brush("#ECA68E"):p.Muted;}
@@ -147,6 +161,7 @@ internal sealed partial class MainWindow:Window
         {
             if(store.State.Subscriptions.Contains(sub))
             {
+                if(error is SubscriptionDenied)store.State.LastWorking.Remove(sub.Id);
                 sub.Error=error is OperationCanceledException?"Сервер подписки не ответил.":NativeSession.Redact(error.Message);
                 store.Save();
             }
@@ -189,7 +204,7 @@ internal sealed partial class MainWindow:Window
     private void SubscriptionOptions(Subscription sub){Sheet sheet=new(this,p,"Подписка");sheet.Body.Children.Add(U.Button("Обновить",()=>{sheet.Close();Perform(()=>Refresh(sub));},p));sheet.Body.Children.Add(U.Button("Переименовать",()=>{sheet.Close();RenameSubscription(sub);},p));sheet.Body.Children.Add(U.Button("Скопировать ссылку подписки",()=>{sheet.Close();CopySubscriptionLink(sub.Id);},p));sheet.Body.Children.Add(U.Button("Поделиться ссылкой и QR",()=>{sheet.Close();Share(sub);},p));sheet.Body.Children.Add(U.Button("Удалить подписку",()=>{if(vpn.Running||vpn.Busy){sheet.Error("Сначала отключите VPN");return;}Confirm("Удалить подписку","Удалить подписку и все её серверы?","Удалить",()=>{store.Remove(sub);sheet.Close();RenderPage();PlanRefresh();return Task.CompletedTask;});},p));sheet.ShowDialog();}
     private void SetupTray(){tray=new(){Icon=new System.Drawing.Icon(Path.Combine(Product.Base,"Assets","clickhide.ico")),Text=Product.DisplayName,Visible=true};var menu=new System.Windows.Forms.ContextMenuStrip();menu.Items.Add("Открыть Click",null,(_,_)=>Dispatcher.BeginInvoke(()=>{Show();WindowState=WindowState.Normal;Activate();}));menu.Items.Add("Выключить VPN",null,(_,_)=>Dispatcher.BeginInvoke(()=>Perform(Disconnect)));menu.Items.Add("Выход",null,(_,_)=>Dispatcher.BeginInvoke(()=>Perform(Exit)));tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Dispatcher.BeginInvoke(()=>{Show();WindowState=WindowState.Normal;Activate();});}
     private async void ClosingWindow(object? sender,CancelEventArgs args){if(closed)return;args.Cancel=true;if(!quitting&&store.State.Preferences.CloseToTray&&!preview){Hide();return;}await Exit();}
-    private async Task Exit(){if(closed||quitting)return;quitting=true;connectionQueue?.Clear();lifetime.Cancel();CancelPings();ticker.Stop();refreshTimer?.Dispose();reminderTimer?.Dispose();DisposePowerPolicy();await vpn.DisposeAsync();network.Dispose();tray?.Dispose();closed=true;Close();}
+    private async Task Exit(){if(closed||quitting)return;quitting=true;CancelRecovery();connectionQueue?.Clear();lifetime.Cancel();CancelPings();ticker.Stop();refreshTimer?.Dispose();reminderTimer?.Dispose();DisposePowerPolicy();await vpn.DisposeAsync();network.Dispose();tray?.Dispose();closed=true;Close();}
     private void BugReport(){if(preview)return;Process.Start(new ProcessStartInfo("mailto:clickhidevpn@gmail.com?subject="+Uri.EscapeDataString("ClickHide Windows "+Product.Version)+"&body="+Uri.EscapeDataString("Описание проблемы:\r\n\r\nWindows: "+Environment.OSVersion.VersionString)){UseShellExecute=true});}
     private void RenameSubscription(Subscription sub)
     {

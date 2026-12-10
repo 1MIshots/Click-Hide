@@ -44,6 +44,7 @@ public final class TunnelService extends VpnService implements PlatformInterface
     private volatile NetworkMonitor networkMonitor;
     private final java.util.concurrent.ConcurrentHashMap<Integer,String[]> ownerPackages=new java.util.concurrent.ConcurrentHashMap<>();
     private Profile activeProfile;
+    private boolean recoverAfterStop;
     private volatile boolean destroying;private final java.util.concurrent.atomic.AtomicBoolean stopping=new java.util.concurrent.atomic.AtomicBoolean();
     private final Handler handler=new Handler(Looper.getMainLooper());
     public static synchronized void log(String s) {
@@ -53,6 +54,7 @@ public final class TunnelService extends VpnService implements PlatformInterface
     }
     public static synchronized String logs() {pruneLogs(); return String.join("\n",events); }
     private static volatile TunnelService current;
+    static boolean runningTun(){TunnelService service=current;return running&&service!=null&&service.tun!=null;}
     private static final long[] RECOVERY_DELAYS_MS = {1000, 2000, 5000, 15000, 30000};
     private volatile boolean systemStarted;
     private int recoveryAttempts;
@@ -104,6 +106,7 @@ public final class TunnelService extends VpnService implements PlatformInterface
         boolean managed = systemManaged();
         int restartMode = managed ? START_STICKY : START_NOT_STICKY;
         if (intent != null && "stop".equals(intent.getAction())) {
+            SubscriptionRecovery.cancel();
             if (!managed) requestStop();
             return restartMode;
         }
@@ -118,17 +121,19 @@ public final class TunnelService extends VpnService implements PlatformInterface
         if(destroying)return START_NOT_STICKY;
         if (stopping.get()) return restartMode;
         IdleShutdown.resume(this);
-        boolean switching = (intent != null && "switch".equals(intent.getAction()))
+        boolean recovery=intent!=null&&"recover".equals(intent.getAction())&&!managed;
+        boolean switching = (intent != null && ("switch".equals(intent.getAction())||recovery))
                 || (managed && running && activeSettings != null && activeSettings.tunnelMode.equals("proxy"));
         if (busy || (running && !switching)) {
             if (managed && running) showNotification(activeName);
             return restartMode;
         }
-        beginStart(switching);
+        if(!recovery)SubscriptionRecovery.cancel();
+        beginStart(switching,recovery?intent.getStringExtra("subscriptionId"):null,recovery?intent.getStringExtra("config"):null);
         return restartMode;
     }
 
-    private void beginStart(boolean switching) {
+    private void beginStart(boolean switching,String subscriptionId,String configKey) {
         recoveryAttempts = 0;
         busy = true;
         error = "";
@@ -140,19 +145,28 @@ public final class TunnelService extends VpnService implements PlatformInterface
         worker.execute(() -> {
             if (token != generation.get()) return;
             if (switching) closeSession();
-            if (token == generation.get()) startTunnel(token);
+            if (token == generation.get()) startTunnel(token,subscriptionId,configKey);
         });
     }
     private void startTunnel(int token) {
+        startTunnel(token,null,null);
+    }
+
+    private void startTunnel(int token,String subscriptionId,String configKey) {
         try {
             ownerPackages.clear();directDnsHintShown=false;activeSettings=AppSettings.load(this);activeSettings.validate();configureLogging(activeSettings);
             if (!activeSettings.tunnelMode.equals("proxy")) AppRouting.validateInstalled(this, activeSettings);
             if (systemManaged() && activeSettings.tunnelMode.equals("proxy")) {
                 throw new IOException("Для постоянной VPN выберите TUN ONLY или TUN + PROXY");
             }
-            activeProfile=new ProfileStore(this).active();
+            ProfileStore store=new ProfileStore(this);
+            activeProfile=configKey==null?store.active():SubscriptionRecovery.resolve(store.loadState(),subscriptionId,configKey);
             if(activeProfile==null) throw new IOException("Сначала выберите профиль");
             activeProfile.validate();
+            if(configKey==null){
+                Profile starting=activeProfile;
+                handler.post(()->{if(token==generation.get()&&!systemManaged())SubscriptionRecovery.starting(this,starting);});
+            }
             log("Подключение: "+activeProfile.description()+" · режим "+activeSettings.tunnelMode);
             log("DNS: "+DnsPresets.name(activeSettings)+" ("+activeSettings.dnsIp+") через VPN · IPv6 "+(activeSettings.ipv6?"включён":"выключен"));
             Seq.setContext(getApplicationContext());
@@ -218,6 +232,7 @@ public final class TunnelService extends VpnService implements PlatformInterface
         scheduleMonitor();
         handler.post(lockCheck);
         SubscriptionUpdater.requestSchedule(this);
+        if(!systemManaged())SubscriptionRecovery.connected(profile);
     }
 
     private void handleFailure(int token, String message) {
@@ -231,6 +246,7 @@ public final class TunnelService extends VpnService implements PlatformInterface
         error = message;
         log("Ошибка: " + message);
         if (!systemManaged()) {
+            recoverAfterStop=true;
             finishSession(false, "Не удалось подключиться");
             return;
         }
@@ -290,6 +306,7 @@ public final class TunnelService extends VpnService implements PlatformInterface
             return;
         }
         if (destroying || stopping.get()) return;
+        SubscriptionRecovery.cancel();
         finishSession(allProcesses, "Отключено");
     }
     private void finishSession(boolean allProcesses, String finalState) {
@@ -351,6 +368,7 @@ public final class TunnelService extends VpnService implements PlatformInterface
             current = null;
             clearSessionState(true);
             busy = false;
+            if(recoverAfterStop)SubscriptionRecovery.connectionFailed();
             if (error.isEmpty()) state = "Отключено";
             signalState();
         }
@@ -549,7 +567,7 @@ public final class TunnelService extends VpnService implements PlatformInterface
         @Override public void setSystemProxyEnabled(boolean enabled){}
         @Override public void serviceReload() {
             handler.post(() -> {
-                if (token == generation.get() && !destroying && !busy && running) beginStart(true);
+                if (token == generation.get() && !destroying && !busy && running) beginStart(true,null,null);
             });
         }
         @Override public void serviceStop() {

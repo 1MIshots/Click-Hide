@@ -46,7 +46,32 @@ public final class SubscriptionClient {
     }
     interface ConnectionFactory{HttpsURLConnection open(URL url,Proxy proxy)throws IOException;}
     static Result fetchResult(String source,String requestedAgent,Proxy proxy,ClientIdentity identity,ConnectionFactory factory)throws Exception{
-        long deadline = SystemClock.elapsedRealtime() + REQUEST_BUDGET;
+        return fetchResult(source,requestedAgent,proxy,identity,factory,REQUEST_BUDGET);
+    }
+    static Result fetchRecovery(android.content.Context context,String source,String agent)throws Exception{
+        android.net.ConnectivityManager manager=context.getSystemService(android.net.ConnectivityManager.class);
+        android.net.Network vpn=TunnelService.runningTun()?vpnNetwork(manager):null;
+        try{
+            return fetchResult(source,agent,null,ClientIdentity.get(),(url,p)->(HttpsURLConnection)url.openConnection(Proxy.NO_PROXY),vpn==null?6000:3000);
+        }catch(DownloadProblem failure){
+            if(vpn==null||failure.getMessage().contains("TLS")||failure.getMessage().contains("HTTP "))throw failure;
+            android.net.Network route=vpn;
+            return fetchResult(source,agent,null,ClientIdentity.get(),(url,p)->(HttpsURLConnection)route.openConnection(url,Proxy.NO_PROXY),3000);
+        }
+    }
+    private static android.net.Network vpnNetwork(android.net.ConnectivityManager manager){
+        if(manager==null)return null;
+        android.net.Network active=manager.getActiveNetwork();
+        android.net.NetworkCapabilities caps=active==null?null:manager.getNetworkCapabilities(active);
+        if(caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN))return active;
+        for(android.net.Network network:manager.getAllNetworks()){
+            caps=manager.getNetworkCapabilities(network);
+            if(caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN))return network;
+        }
+        return null;
+    }
+    private static Result fetchResult(String source,String requestedAgent,Proxy proxy,ClientIdentity identity,ConnectionFactory factory,long budget)throws Exception{
+        long deadline = SystemClock.elapsedRealtime() + budget;
         Result original=new Result(new ArrayList<>());
         try{return fetchEndpoint(source,requestedAgent,proxy,identity,factory,original,deadline);}
         catch(Profile.SubscriptionNotice notice){
@@ -55,7 +80,7 @@ public final class SubscriptionClient {
                 if(result.title.isEmpty())result.title=original.title;if(result.announce.isEmpty())result.announce=original.announce;
                 if(result.webUrl.isEmpty())result.webUrl=original.webUrl;if(result.supportUrl.isEmpty())result.supportUrl=original.supportUrl;
                 if(result.uploaded<0)result.uploaded=original.uploaded;if(result.downloaded<0)result.downloaded=original.downloaded;if(result.total<0)result.total=original.total;if(result.expires==0)result.expires=original.expires;if(result.refreshHours<0)result.refreshHours=original.refreshHours;return result;}
-            catch(Profile.SubscriptionDataException missing){throw missing;}
+            catch(Profile.SubscriptionDataException|Profile.SubscriptionAccessException missing){throw missing;}
             catch(DownloadProblem problem){throw problem;}
             catch(Exception failure){throw notice;}
         }
@@ -93,6 +118,7 @@ public final class SubscriptionClient {
                 }
                 if(enabled(connection.getHeaderField("x-hwid-max-devices-reached"))||enabled(connection.getHeaderField("x-hwid-limit")))throw new DownloadProblem("Достигнут лимит устройств подписки. Удалите старое устройство в кабинете провайдера.");
                 if(enabled(connection.getHeaderField("x-hwid-not-supported")))throw new DownloadProblem("Сервис сообщает, что не получил HWID. Проверьте передачу заголовков на сервере подписки.");
+                if(status==401||status==403||status==410)throw new Profile.SubscriptionAccessException("Сервер отклонил доступ к подписке (HTTP "+status+")");
                 if(status!=200) throw new DownloadProblem("Сервер подписки вернул HTTP "+status);
                 if (connection.getContentLengthLong() > MAX_BODY) throw new DownloadProblem("Размер подписки больше 2 МБ");
                 String body;
@@ -101,7 +127,7 @@ public final class SubscriptionClient {
                 for(String key:METADATA_KEYS)parameter(result,key,connection.getHeaderField(key));jsonMetadata(result,body);
                 Profile.ParsedSubscription parsed=Profile.parseSubscription(body);result.profiles=parsed.profiles;result.skipped=parsed.skipped;return result;
             } catch(SSLException e) { throw new DownloadProblem("Не удалось проверить TLS-сертификат сервера подписки"); }
-            catch(SocketTimeoutException e) { throw new DownloadProblem("Сервер подписки не ответил за 15 секунд"); }
+            catch(SocketTimeoutException e) { throw new DownloadProblem("Сервер подписки не ответил вовремя"); }
             catch(UnknownHostException e) { throw new DownloadProblem("Не удалось определить адрес сервера подписки"); }
             catch(DownloadProblem problem) { throw problem; }
             catch(IOException e) { throw new DownloadProblem("Не удалось получить ответ сервера подписки. Проверьте сеть и повторите попытку."); }

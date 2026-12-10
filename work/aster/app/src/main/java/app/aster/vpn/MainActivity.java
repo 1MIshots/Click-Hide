@@ -91,7 +91,8 @@ public final class MainActivity extends Activity {
     private void openImport(String value,boolean scan){startActivity(new Intent(this,ImportActivity.class).putExtra("input",value).putExtra("scan",scan));}
 
     @Override protected void onResume(){super.onResume();IdleShutdown.resume(this);if(createdTextScale!=AppSettings.load(this).textScale){recreate();return;}uiVisible=true;UiSignals.add(runtimeChanged);if(!storeHealthy||store.revision()!=loadedRevision||SubscriptionRefresh.revision()!=loadedRefreshRevision)load();render();SubscriptionReminders.requestCheck(this);ProviderNotifications.requestPermission(this);if(launchActionsDone&&viewSettings.updateOnLaunch&&viewSettings.batterySaver)handler.post(this::refreshDue);if(!launchActionsDone){launchActionsDone=true;handler.post(this::launchActions);}if(!Distribution.PLAY&&viewSettings.updateAuto)AppUpdates.checkAsync(this);if(StoreConsent.unanswered(this))StoreConsent.show(this,this::launchActions);}
-    @Override protected void onPause(){uiVisible=false;UiSignals.remove(runtimeChanged);handler.removeCallbacks(ticker);cancelPings();super.onPause();}
+    @Override protected void onPause(){uiVisible=false;SubscriptionRecovery.visible(this,false);UiSignals.remove(runtimeChanged);handler.removeCallbacks(ticker);cancelPings();super.onPause();}
+    @Override protected void onPostResume(){super.onPostResume();if(uiVisible)SubscriptionRecovery.visible(this,true);}
     @Override protected void onStop(){saveScroll();clearLeaving();if(powerAnimator!=null)powerAnimator.cancel();powerView=null;if(stage!=null)stage.removeAllViews();if(root!=null)root.removeAllViews();root=null;body=null;catalogHost=null;contentScroll=null;timer=null;memory=null;pingViews.clear();groupPingButtons.clear();virtualLists.clear();super.onStop();}
     @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);io.shutdown();pingWorkers.shutdownNow();if(pendingBackup!=null)Arrays.fill(pendingBackup,(byte)0);if(restorePassword!=null)Arrays.fill(restorePassword,'\0');super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle out){if(contentScroll!=null&&!restoringScroll&&renderedPage>=0)scrollPositions[renderedPage]=contentScroll.getScrollY();out.putBoolean("launchActionsDone",launchActionsDone);out.putInt("page",page);out.putIntArray("scroll",scrollPositions.clone());super.onSaveInstanceState(out);}
@@ -314,7 +315,12 @@ public final class MainActivity extends Activity {
             gap(body,18);
         }
         if(viewSettings.memoryMonitor){memory=text("ОЗУ Click…",11,MUTED);memory.setPadding(dp(4),0,0,dp(10));memory.setContentDescription("ОЗУ Click");body.addView(memory);lastMemoryAt=0;updateTimer();}
-        if(!TunnelService.error.isEmpty()){TextView error=text(TunnelService.error,12,0xffef9999);error.setPadding(dp(14),dp(12),dp(14),dp(12));error.setBackground(shape(a.announcement,14));error.setOnClickListener(v->error("Подключение",TunnelService.error));body.addView(error);gap(body,12);}
+        String recovery=SubscriptionRecovery.status();
+        if(!recovery.isEmpty()){
+            TextView notice=text(recovery,12,MUTED);body.addView(notice);gap(body,4);
+            if(!TunnelService.running&&!TunnelService.busy&&SubscriptionRecovery.pending())body.addView(Ui.action(this,"Отменить переподключение",a,SubscriptionRecovery::cancel));
+            gap(body,10);
+        }else if(!TunnelService.error.isEmpty()){TextView error=text(TunnelService.error,12,0xffef9999);error.setPadding(dp(14),dp(12),dp(14),dp(12));error.setBackground(shape(a.announcement,14));error.setOnClickListener(v->error("Подключение",TunnelService.error));body.addView(error);gap(body,12);}
         catalogHost=new LinearLayout(this);catalogHost.setOrientation(1);body.addView(catalogHost);renderCatalog();
     }
 

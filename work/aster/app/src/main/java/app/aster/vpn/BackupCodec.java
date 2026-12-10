@@ -54,6 +54,7 @@ public final class BackupCodec {
         if(result.state.profiles.size()>1000||result.state.subscriptions.size()>100)throw new Exception("Слишком много записей в резервной копии");Set<String> ids=new HashSet<>();for(Subscription sub:result.state.subscriptions){sub.validate();if(!ids.add(sub.id))throw new Exception("Повторяющаяся подписка в копии");}Set<String> profileIds=new HashSet<>();for(Profile p:result.state.profiles){p.validate();if(!profileIds.add(p.id)||(!p.subscriptionId.isEmpty()&&!ids.contains(p.subscriptionId)))throw new Exception("Некорректные связи профилей в копии");}return result;
     }
     private static void removeLocalSessionData(ProfileStore.State state) {
+        state.lastWorking.clear();
         state.proxyUser = "";
         state.proxyPassword = "";
         for (Subscription subscription : state.subscriptions) {

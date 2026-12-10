@@ -9,6 +9,7 @@ internal static partial class Tests
 {
     static void CatalogUnit()
     {
+        RecoveryVersions();
         AppState state=new();Subscription provider=new(){Id="provider",Title="Север",Url="https://hidden.example/sub/secret"};state.Subscriptions.Add(provider);
         Node a=Sample(),b=Sample(),c=Sample();a.Name="Zulu";b.Name="alpha";c.Name="Beta";a.SubscriptionId=b.SubscriptionId=provider.Id;state.Nodes.AddRange(new[]{a,b,c});
         long? Delay(Node n)=>n==a?120:n==b?25:null;
@@ -40,6 +41,38 @@ internal static partial class Tests
         finally{Directory.Delete(folder,true);}
         Check(ConnectionOverview.Mode(new(){TunnelMode="proxy"})=="PROXY ONLY"&&ConnectionOverview.Rules(new(){TunnelMode="proxy",AppRouting=true}).Contains("нужен TUN"),"Proxy overview does not promise app rules without TUN");Check(ConnectionOverview.Rules(new(){AppRouting=true,DefaultAppRoute="direct",DirectApps=new(){@"C:\Apps\Demo.exe"}}).Contains("Остальные: напрямую"),"Connection overview reflects actual default route preference");
         Check(ServerGesture.Resolve(60,5)=="ping"&&ServerGesture.Resolve(-60,5)=="delete","Horizontal gesture distinguishes ping and local delete");Check(ServerGesture.Resolve(15,0)==""&&ServerGesture.Resolve(60,90)=="","Short and vertical gestures do not trigger row actions");
+    }
+    static void RecoveryVersions()
+    {
+        string folder=Path.Combine(Root,"recovery-"+Guid.NewGuid().ToString("N"));
+        Store store=new(folder);
+        try{
+            Subscription sub=store.AddSubscription("https://provider.example/sub/recovery");
+            Node Make(int port)=>Parser.Parse($"anytls://synthetic@node.example:{port}#Primary").Single();
+            Node first=Make(443),second=Make(444),third=Make(445);
+            store.Apply(sub,new DownloadResult{Nodes=new(){first}});
+            var tried=new System.Collections.Generic.HashSet<string>{first.Fingerprint};
+            store.Apply(sub,new DownloadResult{Nodes=new(){second}});
+            Check(SubscriptionRecovery.Candidate(store.State,sub,first,tried)==second,"Recovery chooses a new fingerprint after the previous fails");
+            tried.Add(second.Fingerprint);
+            store.Apply(sub,new DownloadResult{Nodes=new(){Make(444)},Title="Changed title"});
+            Check(SubscriptionRecovery.Candidate(store.State,sub,first,tried)==null,"Unchanged transport ignores changing provider metadata");
+            store.Apply(sub,new DownloadResult{Nodes=new(){third}});
+            Check(SubscriptionRecovery.Candidate(store.State,sub,first,tried)==third,"Two failed versions allow a later working config");
+            store.RememberWorking(sub,first);
+            Store reloaded=new(folder);
+            Subscription saved=reloaded.State.Subscriptions.Single();
+            tried.Clear();tried.Add(third.Fingerprint);
+            Check(SubscriptionRecovery.Candidate(reloaded.State,saved,first,tried)?.Fingerprint==first.Fingerprint,"Failed replacement falls back to the encrypted last working config after restart");
+            reloaded.Apply(saved,new DownloadResult{Nodes=new(){second}});
+            Check(SubscriptionRecovery.Candidate(reloaded.State,saved,first,tried)==second,"A fresh version is preferred after falling back");
+            saved.Expires=DateTimeOffset.UtcNow.ToUnixTimeSeconds()-1;
+            Check(SubscriptionRecovery.Candidate(reloaded.State,saved,first,tried)==null,"Expired subscriptions cannot reuse recovery credentials");
+            Check(new[]{30,60,120,300,3600}.Select(seconds=>TimeSpan.FromSeconds(seconds)).SequenceEqual(
+                Enumerable.Range(0,5).Select(index=>SubscriptionRecovery.Pause(index,1))),"Recovery returns from short retries to the provider interval");
+            reloaded.Remove(saved);
+            Check(reloaded.State.LastWorking.Count==0,"Deleting a subscription removes its saved recovery key");
+        }finally{Directory.Delete(folder,true);}
     }
     static void CatalogUi(MainWindow window,Store store,Action<string> capture)
     {

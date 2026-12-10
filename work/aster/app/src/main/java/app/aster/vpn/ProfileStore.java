@@ -24,9 +24,12 @@ public final class ProfileStore {
         public String proxyUser="",proxyPassword="";
         public List<Profile> profiles=new ArrayList<>();
         public List<Subscription> subscriptions=new ArrayList<>();
+        final Map<String,Profile> lastWorking=new HashMap<>();
         public JSONObject json()throws JSONException{
             JSONArray ps=new JSONArray(),ss=new JSONArray();for(Profile p:profiles)ps.put(p.json());for(Subscription s:subscriptions)ss.put(s.json());
-            return new JSONObject().put("schema",2).put("profiles",ps).put("subscriptions",ss).put("proxyUser",proxyUser).put("proxyPassword",proxyPassword);
+            JSONObject recovery=new JSONObject();
+            for(Profile profile:lastWorking.values())recovery.put(profile.subscriptionId,profile.json());
+            return new JSONObject().put("schema",2).put("profiles",ps).put("subscriptions",ss).put("proxyUser",proxyUser).put("proxyPassword",proxyPassword).put("lastWorking",recovery);
         }
         public static State read(Object document)throws Exception{
             State state=new State();JSONArray ps;
@@ -37,6 +40,16 @@ public final class ProfileStore {
                 if(p.source.isEmpty()||!p.subscriptionId.isEmpty())continue;Subscription found=null;
                 for(Subscription s:state.subscriptions)if(s.url.equals(p.source)){found=s;break;}
                 if(found==null){found=new Subscription();found.id=UUID.nameUUIDFromBytes(p.source.getBytes(StandardCharsets.UTF_8)).toString();found.url=p.source;found.name=found.host();found.userAgent=p.sourceUserAgent;state.subscriptions.add(found);}p.subscriptionId=found.id;
+            }
+            if(document instanceof JSONObject){
+                JSONObject recovery=((JSONObject)document).optJSONObject("lastWorking");
+                if(recovery!=null)for(Subscription sub:state.subscriptions){
+                    JSONObject saved=recovery.optJSONObject(sub.id);
+                    if(saved!=null)try{
+                        Profile profile=Profile.read(saved);
+                        if(sub.id.equals(profile.subscriptionId)&&sub.url.equals(profile.source))state.lastWorking.put(sub.id,profile);
+                    }catch(Exception invalid){}
+                }
             }
             return state;
         }
@@ -125,14 +138,26 @@ public final class ProfileStore {
         }
     }
 
-    private void writeState(State state)throws Exception{
+    private void writeState(State state)throws Exception{writeState(state,selected());}
+    private void writeState(State state,String chosen)throws Exception{
         if(SettingsReset.inProgress)throw new IOException("Приложение сбрасывается");
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key(true));AtomicFile f=file();FileOutputStream out=null;
         try{out=f.startWrite();out.write(c.getIV());out.write(c.doFinal(state.json().toString().getBytes(StandardCharsets.UTF_8)));f.finishWrite(out);}catch(Exception e){if(out!=null)f.failWrite(out);throw e;}
         android.content.SharedPreferences prefs=context.getSharedPreferences("aster",0);prefs.edit().putLong("nextSubscriptionUpdateAt",nextRefreshAt(state)).putLong("revision",prefs.getLong("revision",0)+1).apply();
-        String chosen=selected();boolean found=false;for(Profile p:state.profiles)if(p.id.equals(chosen)){found=true;break;}if(!found)select(state.profiles.isEmpty()?"":state.profiles.get(0).id);
+        boolean found=false;for(Profile p:state.profiles)if(p.id.equals(chosen)){found=true;break;}select(found?chosen:state.profiles.isEmpty()?"":state.profiles.get(0).id);
     }
     public void replaceState(State state)throws Exception{synchronized(LOCK){writeState(state);}}
+    void rememberWorking(Profile profile)throws Exception{
+        synchronized(LOCK){
+            State state=readState();
+            Subscription sub=find(state,profile.subscriptionId);
+            if(sub==null||!sub.url.equals(profile.source)||!SubscriptionRecovery.usable(sub))return;
+            Profile previous=state.lastWorking.get(sub.id);
+            if(previous!=null&&SubscriptionSync.identity(previous).equals(SubscriptionSync.identity(profile)))return;
+            state.lastWorking.put(sub.id,profile);
+            writeState(state);
+        }
+    }
     static void eraseForReset(Context context)throws Exception{synchronized(LOCK){SettingsReset.inProgress=true;new ProfileStore(context).file().delete();KeyStore keys=KeyStore.getInstance("AndroidKeyStore");keys.load(null);keys.deleteEntry(KEY_ALIAS);}}
     void applyProviderDefaults(AppSettings settings)throws Exception{synchronized(LOCK){State state=readState();boolean changed=false;for(Subscription sub:state.subscriptions)if(sub.followProvider){int hours=settings.providerSettings&&sub.providerRefreshHours>=0?sub.providerRefreshHours:settings.defaultRefreshHours;if(sub.refreshHours!=hours){sub.refreshHours=hours;changed=true;}}if(changed)writeState(state);}}
     public List<Profile> load()throws Exception{return loadState().profiles;}
@@ -152,6 +177,7 @@ public final class ProfileStore {
             incoming.lastUpdated=existing.lastUpdated;incoming.lastAttempt=sameRequest?existing.lastAttempt:0;incoming.lastError=sameRequest?existing.lastError:"";incoming.refreshToken=sameRequest?existing.refreshToken:"";
             if(existing.url.equals(incoming.url)){incoming.uploaded=existing.uploaded;incoming.downloaded=existing.downloaded;incoming.total=existing.total;incoming.expires=existing.expires;incoming.announce=existing.announce;incoming.webUrl=existing.webUrl;incoming.supportUrl=existing.supportUrl;}
             else {
+                state.lastWorking.remove(incoming.id);
                 incoming.uploaded = incoming.downloaded = incoming.total = -1;
                 incoming.expires = 0;
                 incoming.announce = incoming.webUrl = incoming.supportUrl = "";
@@ -168,14 +194,25 @@ public final class ProfileStore {
     }
     private boolean completeSubscription(String id,String requestKey,String token,SubscriptionClient.Result result,long now)throws Exception{
         synchronized(LOCK){State state=readState();Subscription s=find(state,id);if(s==null||!s.requestKey().equals(requestKey)||(token!=null&&!s.refreshToken.equals(token)))return false;
+            String chosen=selected();
+            Profile previous=null;
+            for(Profile profile:state.profiles)if(profile.id.equals(chosen)&&s.id.equals(profile.subscriptionId)){previous=profile;break;}
             state.profiles=SubscriptionSync.merge(state.profiles,s,result.profiles);s.lastAttempt=now;s.lastUpdated=now;s.lastError="";if(s.providerName&&!result.title.isEmpty())s.name=result.title;
-            s.uploaded=result.uploaded;s.downloaded=result.downloaded;s.total=result.total;s.expires=result.expires;
+            if(previous!=null){
+                Profile replacement=null;
+                for(Profile profile:state.profiles)if(s.id.equals(profile.subscriptionId)){
+                    if(profile.id.equals(previous.id)){replacement=profile;break;}
+                    if(replacement==null||profile.name.equals(previous.name))replacement=profile;
+                }
+                if(replacement!=null)chosen=replacement.id;
+            }
+            s.uploaded=result.uploaded;s.downloaded=result.downloaded;s.total=result.total;if(result.expires>0)s.expires=result.expires;
             if (!s.webUrl.equals(result.webUrl)) clearAccount(s);
             s.announce=result.announce;s.webUrl=result.webUrl;s.supportUrl=result.supportUrl;
             if(result.refreshHours>=0){s.providerRefreshHours=result.refreshHours;if(s.followProvider&&AppSettings.load(context).providerSettings)s.refreshHours=result.refreshHours;}
             if(result.skipped>0)s.lastError="Пропущено неподдерживаемых или повреждённых записей: "+result.skipped;
             if (token != null) s.refreshToken = "";
-            writeState(state);return true;}
+            writeState(state,chosen);return true;}
     }
     private static void clearAccount(Subscription subscription) {
         subscription.account = "";
@@ -188,14 +225,15 @@ public final class ProfileStore {
     public boolean completeRefresh(String id,String key,String token,SubscriptionClient.Result result,long now)throws Exception{
         return completeSubscription(id, key, java.util.Objects.requireNonNull(token), result, now);
     }
-    public void failRefresh(String id,String key,String token,String error,long now)throws Exception{synchronized(LOCK){State state=readState();Subscription sub=find(state,id);if(sub==null||!sub.requestKey().equals(key)||!sub.refreshToken.equals(token))return;sub.refreshToken="";sub.lastAttempt=now;sub.lastError=error;writeState(state);}}
+    public void failRefresh(String id,String key,String token,String error,long now)throws Exception{failRefresh(id,key,token,error,now,false);}
+    void failRefresh(String id,String key,String token,String error,long now,boolean denied)throws Exception{synchronized(LOCK){State state=readState();Subscription sub=find(state,id);if(sub==null||!sub.requestKey().equals(key)||!sub.refreshToken.equals(token))return;sub.refreshToken="";sub.lastAttempt=now;sub.lastError=error;if(denied)state.lastWorking.remove(id);writeState(state);}}
     public void recoverRefreshes()throws Exception{synchronized(LOCK){State state=readState();boolean changed=false;for(Subscription sub:state.subscriptions)if(!sub.refreshToken.isEmpty()){sub.refreshToken="";sub.lastAttempt=0;sub.lastError="Обновление было прервано. Повторите загрузку.";changed=true;}if(changed)writeState(state);}}
-    public void deleteSubscription(String id)throws Exception{synchronized(LOCK){State s=readState();s.subscriptions.removeIf(x->x.id.equals(id));s.profiles.removeIf(p->p.subscriptionId.equals(id));writeState(s);}}
+    public void deleteSubscription(String id)throws Exception{synchronized(LOCK){State s=readState();s.subscriptions.removeIf(x->x.id.equals(id));s.profiles.removeIf(p->p.subscriptionId.equals(id));s.lastWorking.remove(id);writeState(s);}}
     public void renameSubscription(String id,String name)throws Exception{synchronized(LOCK){if(name==null||name.trim().isEmpty()||name.length()>200)throw new Exception("Название: от 1 до 200 символов");State state=readState();Subscription sub=find(state,id);if(sub==null)throw new Exception("Подписка уже удалена");sub.name=SubscriptionLabels.clean(name,200);if(sub.name.isEmpty())throw new Exception("Введите название подписки");sub.providerName=false;writeState(state);}}
     public void renameProfile(String id,String name)throws Exception{synchronized(LOCK){State s=readState();for(Profile p:s.profiles)if(p.id.equals(id)){if(!p.subscriptionId.isEmpty())throw new Exception("Ключи подписки доступны только для чтения");p.name=name.trim();p.userRenamed=true;p.validate();writeState(s);return;}throw new Exception("Сервер уже удалён");}}
     public void editCustom(String id,Profile replacement)throws Exception{synchronized(LOCK){State s=readState();for(int i=0;i<s.profiles.size();i++)if(s.profiles.get(i).id.equals(id)){if(!s.profiles.get(i).subscriptionId.isEmpty())throw new Exception("Ключи подписки доступны только для чтения");replacement.validate();s.profiles.set(i,replacement);writeState(s);ProviderPings.cancel();return;}throw new Exception("Сервер уже удалён");}}
     /** Explicitly remove only the cached local key; the provider and remote account stay intact. */
-    public void removeLocalProfile(String id)throws Exception{synchronized(LOCK){if(TunnelService.running||TunnelService.busy)throw new Exception("Сначала отключите VPN");State s=readState();if(!s.profiles.removeIf(p->p.id.equals(id)))throw new Exception("Сервер уже удалён");writeState(s);ProviderPings.cancel();}}
+    public void removeLocalProfile(String id)throws Exception{synchronized(LOCK){if(TunnelService.running||TunnelService.busy)throw new Exception("Сначала отключите VPN");State s=readState();if(!s.profiles.removeIf(p->p.id.equals(id)))throw new Exception("Сервер уже удалён");s.lastWorking.values().removeIf(p->p.id.equals(id));writeState(s);ProviderPings.cancel();}}
     public void removeProfile(String id)throws Exception{synchronized(LOCK){State s=readState();for(Profile p:s.profiles)if(p.id.equals(id)&&!p.subscriptionId.isEmpty())throw new Exception("Ключи подписки доступны только для чтения");s.profiles.removeIf(p->p.id.equals(id));writeState(s);}}
     public Subscription subscription(String id)throws Exception{return find(loadState(),id);}
     private static Subscription find(State s,String id){for(Subscription sub:s.subscriptions)if(sub.id.equals(id))return sub;return null;}

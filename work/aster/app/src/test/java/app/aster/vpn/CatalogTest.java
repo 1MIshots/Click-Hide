@@ -111,7 +111,30 @@ public final class CatalogTest extends Instrumentation {
         check(AppRouting.automaticDirect(Collections.emptyList(),Collections.emptySet()).isEmpty(),
                 "Absent applications are never added to the effective route");
             }
-            if(stage.equals("cached-connect")||stage.equals("cached-connect-wifi"))cachedConnect(context,sub,beta);
+            if(stage.equals("recovery")){
+                Profile first=node("Основной","anytls",31),second=node("Основной","anytls",32),third=node("Основной","anytls",33);
+                store.completeSubscription(sub.id,sub.requestKey(),new SubscriptionClient.Result(Arrays.asList(first)),10);
+                Profile original=store.load().get(0);
+                Set<String> tried=new HashSet<>();
+                tried.add(SubscriptionSync.identity(first));
+                store.completeSubscription(sub.id,sub.requestKey(),new SubscriptionClient.Result(Arrays.asList(second)),20);
+                Profile candidate=SubscriptionRecovery.candidate(store.loadState(),original,tried);
+                check(SubscriptionSync.identity(candidate).equals(SubscriptionSync.identity(second)),"A changed second config is eligible after the first fails");
+                tried.add(SubscriptionSync.identity(second));
+                check(SubscriptionRecovery.candidate(store.loadState(),original,tried)==null,"Unchanged failing config is not tried again");
+                store.completeSubscription(sub.id,sub.requestKey(),new SubscriptionClient.Result(Arrays.asList(third)),30);
+                check(SubscriptionSync.identity(SubscriptionRecovery.candidate(store.loadState(),original,tried)).equals(SubscriptionSync.identity(third)),"Two failed versions allow a later working config");
+                store.rememberWorking(original);
+                check(store.loadState().lastWorking.get(sub.id).id.equals(original.id),"Verified old key survives encryption and refresh");
+                tried.clear();tried.add(SubscriptionSync.identity(third));
+                check(SubscriptionRecovery.candidate(store.loadState(),original,tried).id.equals(original.id),"Failed replacement falls back to the last verified config");
+                store.completeSubscription(sub.id,sub.requestKey(),new SubscriptionClient.Result(Arrays.asList(second)),40);
+                check(SubscriptionSync.identity(SubscriptionRecovery.candidate(store.loadState(),original,tried)).equals(SubscriptionSync.identity(second)),"Fallback preserves eligibility of a newer config");
+                String refreshToken="denied";
+                store.beginRefresh(sub.id,sub.requestKey(),refreshToken,41);
+                store.failRefresh(sub.id,sub.requestKey(),refreshToken,"denied",42,true);
+                check(!store.loadState().lastWorking.containsKey(sub.id),"Definitive authorization failure clears the recovery key");
+            }else if(stage.equals("cached-connect")||stage.equals("cached-connect-wifi"))cachedConnect(context,sub,beta);
             else {
             Profile renamed=node("Латвия / Основной сервер подписки","anytls",9);List<Profile> refreshed=SubscriptionSync.merge(store.load(),sub,Arrays.asList(gamma,renamed,beta,delta));Profile kept=refreshed.stream().filter(p->p.id.equals(alpha.id)).findFirst().orElse(null);check(kept!=null&&kept.name.equals(renamed.name),"Provider reorder and rename preserve stable identity");
             Profile changed=node("Латвия / Новый адрес","anytls",90);List<Profile> changedMerge=SubscriptionSync.merge(store.load(),sub,Arrays.asList(changed));check(!changedMerge.get(0).id.equals(alpha.id),"Changed endpoint receives a new identity");
