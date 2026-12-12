@@ -1,3 +1,21 @@
+# Windows 0.4.19 / 26
+
+Загрузите `ClickHide-Windows-0419-update.zip` в `/root/` на сервер обновлений. Выполните от root с установленными Python 3 и OpenSSL.
+
+```bash
+set -e
+cd /root
+python3 -m zipfile -e ClickHide-Windows-0419-update.zip /root/
+cd /root/clickhide-windows-0419
+python3 publish.py publish --platform windows --dry-run
+python3 publish.py publish --platform windows
+python3 publish.py check --platform windows
+```
+
+Ожидаемый результат — `PASS windows 0.4.19`. В пакете есть подписанный манифест, архив приложения и установщик. Изменяется только канал Windows. При ручной установке выйдите из Click через значок в трее и запустите `ClickHide-0.4.19-windows-x64-setup.exe`.
+
+## Архив инструкций
+
 # Windows 0.4.1 / build 8: публикация
 
 Загрузите `ClickHide-0.4.1-Windows-update.zip` в `/root/` сервера обновлений:

@@ -25,7 +25,7 @@ internal sealed class NativeSession:IAsyncDisposable
     {
         await PrepareAsync(profile,settings,tun,cancellation,probe,isolatedTun);await StartPreparedAsync(cancellation);
     }
-    public async Task PrepareAsync(Node profile,Preferences settings,bool tun,CancellationToken cancellation,bool probe=false,bool isolatedTun=false)
+    public async Task PrepareAsync(Node profile,Preferences settings,bool tun,CancellationToken cancellation,bool probe=false,bool isolatedTun=false,bool replacing=false)
     {
         if(preparedNode!=null)throw new InvalidOperationException("Ядро уже подготовлено");
         preparedProbe=probe;Parser.Validate(profile);Node n=System.Text.Json.JsonSerializer.Deserialize<Node>(System.Text.Json.JsonSerializer.Serialize(profile))!;
@@ -44,7 +44,8 @@ internal sealed class NativeSession:IAsyncDisposable
             if(isolatedTun){inbound["auto_route"]=false;inbound["strict_route"]=false;inbound["address"]=new JsonArray("198.19.255.1/30");}
         }
         preparedConfig=files.Write("sing-box.json",config.ToJsonString());
-        if(!probe)await Command("sing-box.exe",new[]{"check","-c",preparedConfig},null,cancellation);
+        // On a fresh start "run" validates the same config. Preflight before dropping a live session.
+        if(replacing&&!probe)await Command("sing-box.exe",new[]{"check","-c",preparedConfig},null,cancellation);
         preparedNode=n;preparedSettings=settings;preparedProbe=probe;
     }
     public async Task StartPreparedAsync(CancellationToken cancellation)
@@ -92,24 +93,30 @@ internal sealed class NativeSession:IAsyncDisposable
     private async Task<string> Command(string exe,string[] args,Dictionary<string,string>? env,CancellationToken cancel){NativeChild child=group.Start(Path.Combine(files.Vendor,exe),args,files.Vendor,env);StringBuilder output=new();Task read=Drain(child.Output,line=>{if(output.Length<2*1024*1024)output.AppendLine(line);});using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel);timeout.CancelAfter(15000);await child.Process.WaitForExitAsync(timeout.Token);await read;if(child.Process.ExitCode!=0)throw new Exception("Ядро отклонило конфигурацию: "+Redact(output.ToString()[..Math.Min(output.Length,1000)]));return output.ToString();}
     private async Task Ready(NativeChild child,int port,CancellationToken token)
     {
-        int poll=preparedProbe?25:80;
-        for(int i=0;i<16000/poll;i++)
+        // A TCP connect before bind can wait for retransmissions even on loopback.
+        // Observe the listening process so an unrelated listener cannot report success.
+        var elapsed=System.Diagnostics.Stopwatch.StartNew();
+        while(elapsed.ElapsedMilliseconds<16000)
         {
             token.ThrowIfCancellationRequested();
-            if(!child.Alive){await startup[child].Read.WaitAsync(TimeSpan.FromSeconds(2),token);throw new IOException(Failure(child,startup[child]));}
-            try
-            {
-                using TcpClient client=new();
-                if(port>0)await client.ConnectAsync(IPAddress.Loopback,port,token);
-                else if(!System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n=>n.Name.Equals(tunInterface,StringComparison.OrdinalIgnoreCase)&&n.GetIPProperties().UnicastAddresses.Any(a=>a.Address.AddressFamily==AddressFamily.InterNetwork))){await Task.Delay(80,token);continue;}
-                if(!preparedProbe)await Task.Delay(150,token);
-                if(!child.Alive){await startup[child].Read.WaitAsync(TimeSpan.FromSeconds(2),token);throw new IOException(Failure(child,startup[child]));}
-                return;
+            if(!child.Alive){
+                await startup[child].Read.WaitAsync(TimeSpan.FromSeconds(2),token);
+                throw new IOException(Failure(child,startup[child]));
             }
-            catch(SocketException){await Task.Delay(poll,token);}
+            if((port==0||LoopbackListener.OwnedBy(port,child.Process.Id)) &&
+                (tunInterface.Length==0||HasTunAddress()))
+            {
+                if(tunInterface.Length!=0)await Task.Delay(100,token);
+                if(child.Alive)return;
+                continue;
+            }
+            await Task.Delay(elapsed.ElapsedMilliseconds<500?25:80,token);
         }
-        throw new IOException(startup[child].Exe+" не открыл локальный порт. "+startup[child].Tail());
+        throw new IOException(startup[child].Exe+" не подготовил локальный порт или интерфейс VPN. "+startup[child].Tail());
     }
+    private bool HasTunAddress()=>System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+        .Any(n=>n.Name.Equals(tunInterface,StringComparison.OrdinalIgnoreCase)
+            &&n.GetIPProperties().UnicastAddresses.Any(a=>a.Address.AddressFamily==AddressFamily.InterNetwork));
     internal const string DirectDnsHint="Не удалось получить адрес сервера через DoH. Попробуйте выключить «Шифровать прямой DNS» в Настройках → Соединение → DNS.";
     internal static bool DirectDnsFailure(string message,string host="")=>Regex.IsMatch(message,@"(?i)(dns.*bootstrap|bootstrap.*(?:dns|https))")||(host.Length>0&&Regex.IsMatch(message,@"(?i)lookup\s+"+Regex.Escape(host)+@"(?:[:\s]|$)"));
     private static readonly Regex Error=new(@"(?:\[Error\]|\b(?:ERROR|FATAL|PANIC)\b|\""level\""\s*:\s*\""ERROR\"")",RegexOptions.IgnoreCase|RegexOptions.Compiled),Warn=new(@"(?:\[Warning\]|\bWARN(?:ING)?\b)",RegexOptions.IgnoreCase|RegexOptions.Compiled),Urls=new(@"(?:https?|vless|trojan|tuic|hy2|hysteria2|naive\+(?:https|quic)|mierus?)://\S+",RegexOptions.IgnoreCase|RegexOptions.Compiled),Ids=new(@"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}",RegexOptions.IgnoreCase|RegexOptions.Compiled);

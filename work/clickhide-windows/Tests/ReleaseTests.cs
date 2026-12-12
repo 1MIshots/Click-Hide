@@ -10,8 +10,16 @@ internal static partial class Tests
 {
     static async Task FatalStartup()
     {
+        Node mieru=Parser.Parse("mierus://fixture-user:fixture-secret@127.0.0.1?profile=qa&port=45321&protocol=TCP#Mieru")[0];
+        await using(var local=new NativeSession(_=>{})){
+            using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            await local.StartAsync(mieru,new(),false,deadline.Token,true);
+            Check(local.Port>0&&!local.Fault.Task.IsCompleted,"Mieru and sing-box both acquire their own loopback listeners");
+        }
         // A native bind failure is deterministic; TUN privileges depend on the host driver.
         using System.Net.Sockets.TcpListener occupied=new(System.Net.IPAddress.Loopback,0);occupied.Start();int port=((System.Net.IPEndPoint)occupied.LocalEndpoint).Port;
+        Check(LoopbackListener.OwnedBy(port,Environment.ProcessId)&&!LoopbackListener.OwnedBy(port,0),
+            "Readiness requires the expected process to own the loopback listener");
         await using NativeSession session=new(_=>{});Node node=Parser.Parse("anytls://fixture-secret@127.0.0.1:45321?sni=localhost#Startup-fixture")[0];
         using CancellationTokenSource timeout=new(TimeSpan.FromSeconds(30));
         try{await session.StartAsync(node,new(){RuDirect=false,TunnelMode="proxy",ProxyPort=port},false,timeout.Token);throw new Exception("Native core unexpectedly bound an occupied proxy port");}

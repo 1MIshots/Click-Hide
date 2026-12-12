@@ -96,12 +96,15 @@ internal static class Broker
                             // Candidate sidecars/configuration are prepared while the old VPN still works.
                             assets??=new RuntimeFiles(privileged);
                             candidate=new(line=>messages.Writer.TryWrite(new(){["kind"]="log",["text"]=line}),privileged,assets);
-                            await candidate.PrepareAsync(node,settings,settings.TunEnabled,timeout.Token);
+                            long copied=elapsed.ElapsedMilliseconds;
+                            await candidate.PrepareAsync(node,settings,settings.TunEnabled,timeout.Token,replacing:session!=null);
+                            long prepared=elapsed.ElapsedMilliseconds;
                             if(session!=null){await session.DisposeAsync();session=null;}
+                            long stopped=elapsed.ElapsedMilliseconds;
                             await candidate.StartPreparedAsync(timeout.Token);session=candidate;candidate=null;
                             sessionReady?.Invoke(session);
                             await channel.Send(new(){["kind"]="ready",["proxyPort"]=settings.ProxyEnabled?session.Port:0,["proxyUser"]=settings.ProxyEnabled?session.User:"",["proxyPassword"]=settings.ProxyEnabled?session.Password:""},lifetime.Token);
-                            messages.Writer.TryWrite(new(){["kind"]="log",["text"]="Подключение подготовлено за "+elapsed.Elapsed.TotalSeconds.ToString("0.00")+" с"});
+                            messages.Writer.TryWrite(new(){["kind"]="log",["text"]=$"Подключение за {elapsed.Elapsed.TotalSeconds:0.00} с · файлы {copied} мс, подготовка {prepared-copied} мс, остановка {stopped-prepared} мс, запуск {elapsed.ElapsedMilliseconds-stopped} мс"});
                         }
                         catch(Exception error)
                         {
@@ -173,10 +176,12 @@ internal sealed class VpnController:IAsyncDisposable
                 lifetime=new();server=Broker.CreatePipe(name);
                 workerTun=settings.TunEnabled;ProcessStartInfo start=new(Product.Exe){UseShellExecute=true,Verb=workerTun?"runas":"",WindowStyle=ProcessWindowStyle.Hidden};
                 start.ArgumentList.Add(workerTun?"--tunnel-worker":"--proxy-worker");start.ArgumentList.Add(name);start.ArgumentList.Add(nonce);start.ArgumentList.Add(Environment.ProcessId.ToString());
+                var launch=Stopwatch.StartNew();
                 broker=await Task.Run(()=>Process.Start(start),lifetime.Token);
                 using var timeout=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);timeout.CancelAfter(TimeSpan.FromSeconds(90));
                 await server.WaitForConnectionAsync(timeout.Token);
                 if(broker==null||!Broker.GetNamedPipeClientProcessId(server.SafePipeHandle,out uint pid)||pid!=broker.Id)throw new IOException("Не удалось проверить процесс VPN");
+                Log?.Invoke($"Запуск процесса VPN с учётом запроса прав — {launch.ElapsedMilliseconds} мс");
                 pipe=new(server);JsonObject request=ConnectMessage("connect",node,settings);request["nonce"]=nonce;
                 await pipe.Send(request,timeout.Token);
                 while(true){JsonObject message=await pipe.Receive(timeout.Token);if(message.S("kind")=="ready"){ProxyDetails(message);break;}if(message.S("kind")=="connect-error")throw new ConnectRejected(message.S("text"),message.B("kept"));if(message.S("kind")=="error")throw new IOException(message.S("text"));if(message.S("kind")=="log")Log?.Invoke(message.S("text"));}

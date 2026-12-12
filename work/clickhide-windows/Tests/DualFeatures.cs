@@ -31,7 +31,33 @@ internal static partial class Tests
                 "Discord survives a versioned install directory change and Steam includes its web helper");
             Check(!AppRules.Executables(new[]{steam},new[]{helper}).Contains(helper),"A manually assigned helper keeps its explicit route");
         }finally{if(Directory.Exists(fixture))Directory.Delete(fixture,true);}
+        string package=Path.Combine(Root,"package-"+Guid.NewGuid().ToString("N"));
+        try{
+            string exe=Path.Combine(package,"bin","app,client.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+            File.WriteAllBytes(exe,Array.Empty<byte>());
+            File.WriteAllBytes(Path.Combine(package,"unins000.exe"),Array.Empty<byte>());
+            Check(InstalledApps.IconPath($"\"{exe}\",-12")==exe&&InstalledApps.IconPath("relative.exe,0")==null,
+                "Registry icon references preserve quoted paths, commas and signed resource indices");
+            List<string> found=new();
+            InstalledApps.InstallationPrograms(package,(file,_)=>found.Add(file!));
+            Check(found.SequenceEqual(new[]{exe}),"Installation folders include bin clients and skip uninstallers");
+            File.WriteAllText(Path.Combine(package,"AppxManifest.xml"),"""
+                <Package xmlns="urn:fixture" xmlns:uap="urn:visual">
+                  <Applications>
+                    <Application Executable="bin\app,client.exe"><uap:VisualElements DisplayName="Client"/></Application>
+                    <Application Executable="..\outside.exe"/>
+                    <Application Executable="bin\library.dll"/>
+                  </Applications>
+                </Package>
+                """);
+            found.Clear();
+            InstalledApps.PackagePrograms(package,(file,name)=>found.Add(name+"|"+file));
+            Check(found.SequenceEqual(new[]{"Client|"+exe}),"Store manifest includes only application EXEs inside their package");
+        }finally{if(Directory.Exists(package))Directory.Delete(package,true);}
         var installed=InstalledApps.Discover();
+        Check(installed.Any(app=>app.Path.Equals(Environment.ProcessPath,StringComparison.OrdinalIgnoreCase)),
+            "Running unregistered desktop app appears in the picker");
         Check(installed.Count>0&&installed.All(app=>File.Exists(app.Path))
             &&installed.Select(app=>app.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count()==installed.Count,
             "Installed programs resolve to real, unique executables");
@@ -57,8 +83,12 @@ internal static partial class Tests
         var results=DualTree(window).OfType<System.Windows.Controls.ListBox>().Single();
         for(int i=0;i<200&&results.Items.Count==0;i++)CatalogPump();
         Check(results.Items.Count>0,"Program picker lists installed applications in the Click window");
+        var search=DualTree(window).OfType<System.Windows.Controls.TextBox>().Single(box=>
+            System.Windows.Automation.AutomationProperties.GetName(box)=="Поиск установленной программы");
+        search.Text=Environment.ProcessPath!.ToUpperInvariant();
+        Check(results.Items.Count==1,"Picker filters by full path without regard to case");
         results.SelectedIndex=0;
-        capture("0418-program-picker");
+        capture("0419-program-picker");
         var add=DualTree(window).OfType<System.Windows.Controls.Button>().Single(b=>Equals(b.Content,"Добавить выбранные"));
         Check(add.IsEnabled,"Selecting an installed program enables Add");
         add.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));

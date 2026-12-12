@@ -36,10 +36,14 @@ internal static partial class Tests
     }
     static async Task<int> SwitchBenchmark()
     {
-        FreeConsoleForGuiTest();List<string> lines=new();
+        FreeConsoleForGuiTest();List<string> lines=new(){"mode,cycle,assets_ms,prepare_ms,ready_ms,stop_ms"};
+        var scan=Stopwatch.StartNew();
+        var apps=InstalledApps.Discover();
+        int packaged=apps.Count(app=>app.Path.Contains(@"\WindowsApps\",StringComparison.OrdinalIgnoreCase));
+        lines.Add($"apps,{apps.Count},{scan.ElapsedMilliseconds},packaged,{packaged}");
         try
         {
-            Node node=Parser.Parse("vless://"+Id+"@127.0.0.1:45321?type=grpc&security=tls&sni=fixture.example#Switch-benchmark")[0];Preferences prefs=new(){RuDirect=false,LogLevel="none"};
+            Node node=Parser.Parse("vless://"+Id+"@127.0.0.1:45321?type=grpc&security=tls&sni=fixture.example#Switch-benchmark")[0];Preferences prefs=new(){ProxyPort=NativeSession.FreePort(),RuDirect=false,LogLevel="none"};
             foreach(bool reuse in new[]{false,true})
             {
                 RuntimeFiles? assets=reuse?new RuntimeFiles(false,copyAssets:true):null;
@@ -50,8 +54,14 @@ internal static partial class Tests
                         Stopwatch time=Stopwatch.StartNew();RuntimeFiles cache=assets??new RuntimeFiles(false,copyAssets:true);
                         string leasePath="";using(var lease=new RuntimeFiles(false,cache)){leasePath=lease.Root;if(lease.Vendor!=cache.Vendor||lease.Rules!=cache.Rules)throw new Exception("Lease copied native files instead of sharing them");}
                         if(Directory.Exists(leasePath))throw new Exception("Lease config folder was not removed");
-                        await using(NativeSession session=new(_=>{},false,cache)){await session.StartAsync(node,prefs,false,CancellationToken.None);}
-                        if(!reuse)cache.Dispose();lines.Add((reuse?"cached":"copy-every-switch")+","+cycle+","+time.ElapsedMilliseconds);
+                        long copied=time.ElapsedMilliseconds,prepared,ready;
+                        await using(NativeSession session=new(_=>{},false,cache)){
+                            await session.PrepareAsync(node,prefs,false,CancellationToken.None);
+                            prepared=time.ElapsedMilliseconds;
+                            await session.StartPreparedAsync(CancellationToken.None);
+                            ready=time.ElapsedMilliseconds;
+                        }
+                        if(!reuse)cache.Dispose();lines.Add((reuse?"cached":"copy-every-switch")+","+cycle+","+copied+","+(prepared-copied)+","+(ready-prepared)+","+(time.ElapsedMilliseconds-ready));
                     }
                 }
                 finally{assets?.Dispose();}

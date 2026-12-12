@@ -20,13 +20,14 @@ internal sealed partial class MainWindow
         Sheet sheet=new(this,p,title);
         TextBox search=U.Field("");
         AutomationProperties.SetName(search,"Поиск установленной программы");
-        sheet.Body.Children.Add(U.Text("Поиск по названию или файлу EXE",13,p.Muted));
+        sheet.Body.Children.Add(U.Text("Поиск по названию, файлу EXE или пути",13,p.Muted));
         sheet.Body.Children.Add(search);
         U.Gap(sheet.Body,10);
         TextBlock status=U.Text("Ищем установленные программы…",13,p.Muted);
         sheet.Body.Children.Add(status);
         ListBox results=new(){MaxHeight=345,MinHeight=80,SelectionMode=SelectionMode.Extended,
             Background=p.Card,Foreground=p.Text,HorizontalContentAlignment=HorizontalAlignment.Stretch,BorderThickness=new(0)};
+        ScrollViewer.SetHorizontalScrollBarVisibility(results,ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(results,"Установленные программы");
         results.ItemTemplate=(DataTemplate)XamlReader.Parse("""
             <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
@@ -43,11 +44,11 @@ internal sealed partial class MainWindow
             if(all==null)return;
             string query=search.Text.Trim();
             var matches=all.Where(app=>app.Name.Contains(query,StringComparison.CurrentCultureIgnoreCase)
-                ||System.IO.Path.GetFileName(app.Path).Contains(query,StringComparison.OrdinalIgnoreCase)).ToArray();
+                ||app.Path.Contains(query,StringComparison.OrdinalIgnoreCase)).ToArray();
             results.ItemsSource=matches;
             results.Visibility=matches.Length>0?Visibility.Visible:Visibility.Collapsed;
-            status.Visibility=matches.Length>0?Visibility.Collapsed:Visibility.Visible;
-            status.Text="Программы не найдены";
+            status.Text=matches.Length>0?$"Найдено программ: {matches.Length}"
+                :"Ничего не найдено. Укажите EXE или запустите программу и откройте список снова.";
         }
 
         search.TextChanged+=(_,_)=>Filter();
